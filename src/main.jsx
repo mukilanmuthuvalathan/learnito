@@ -30,7 +30,7 @@ const sampleText =
 const WHATSAPP_PREMIUM_LINK = 'https://wa.me/message/6FSCTMUBFVESK1?src=qr';
 const SUPPORT_EMAIL = 'learnitoai@gmail.com';
 const SUPPORT_MAIL_LINK = 'mailto:learnitoai@gmail.com?subject=Learnito%20AI%20Feedback%20and%20Support';
-const SHARE_URL = 'https://learnitoai.in/';
+const SHARE_URL = 'https://learnitoai.vercel.app/';
 const SHARE_TEXT = 'Try Learnito AI Study Notes Generator: summaries, concepts, and quiz questions from study material.';
 const CONTACT_RECEIVED_PATH = '/contact-received';
 const AdminPanel = lazy(() => import('./AdminPanel.jsx'));
@@ -179,7 +179,7 @@ function updatePageMeta(view) {
 
   const canonical = document.querySelector('link[rel="canonical"]');
   if (canonical) {
-    canonical.setAttribute('href', `https://learnitoai.in${PAGE_PATHS[view] || '/'}`);
+    canonical.setAttribute('href', `https://learnitoai.vercel.app${PAGE_PATHS[view] || '/'}`);
   }
 }
 

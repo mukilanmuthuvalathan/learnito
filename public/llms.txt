@@ -11,31 +11,31 @@ Important safety notes:
 
 ## Main Pages
 
-- [Home app](https://learnitoai.in/): Generate study notes, key summaries, important concepts, and practice quiz questions.
-- [About Learnito AI](https://learnitoai.in/about): Founder information and Learnito AI purpose.
-- [How to Use](https://learnitoai.in/how-to-use): Four-step guide: paste notes, generate summary, practice quiz, and save offline.
-- [Premium](https://learnitoai.in/premium): Explains 10 free notes per month, 28-day premium access, device ID activation, and WhatsApp payment support.
-- [Blog](https://learnitoai.in/blog): Student study tips and SEO pages.
+- [Home app](https://learnitoai.vercel.app/): Generate study notes, key summaries, important concepts, and practice quiz questions.
+- [About Learnito AI](https://learnitoai.vercel.app/about): Founder information and Learnito AI purpose.
+- [How to Use](https://learnitoai.vercel.app/how-to-use): Four-step guide: paste notes, generate summary, practice quiz, and save offline.
+- [Premium](https://learnitoai.vercel.app/premium): Explains 10 free notes per month, 28-day premium access, device ID activation, and WhatsApp payment support.
+- [Blog](https://learnitoai.vercel.app/blog): Student study tips and SEO pages.
 
 ## Study Tools
 
-- [AI Study Notes Generator](https://learnitoai.in/ai-study-notes-generator): Page about generating study notes from lecture or textbook material.
-- [Practice Quiz Generator](https://learnitoai.in/practice-quiz-generator): Page about creating practice quiz questions with short answers.
-- [Notes Summarizer for Students](https://learnitoai.in/notes-summarizer-for-students): Page about summarizing study content into short bullet points.
+- [AI Study Notes Generator](https://learnitoai.vercel.app/ai-study-notes-generator): Page about generating study notes from lecture or textbook material.
+- [Practice Quiz Generator](https://learnitoai.vercel.app/practice-quiz-generator): Page about creating practice quiz questions with short answers.
+- [Notes Summarizer for Students](https://learnitoai.vercel.app/notes-summarizer-for-students): Page about summarizing study content into short bullet points.
 
 ## Legal And Trust
 
-- [Privacy Policy](https://learnitoai.in/privacy-policy): Explains local saved notes, browser storage, analytics, cookies, and privacy protection.
-- [Terms and Conditions](https://learnitoai.in/terms-and-conditions): Educational use, user responsibilities, premium payment terms, and limitation of liability.
-- [Contact Received](https://learnitoai.in/contact-received): Confirmation page for contact or premium requests.
+- [Privacy Policy](https://learnitoai.vercel.app/privacy-policy): Explains local saved notes, browser storage, analytics, cookies, and privacy protection.
+- [Terms and Conditions](https://learnitoai.vercel.app/terms-and-conditions): Educational use, user responsibilities, premium payment terms, and limitation of liability.
+- [Contact Received](https://learnitoai.vercel.app/contact-received): Confirmation page for contact or premium requests.
 
 ## Technical Files
 
-- [Sitemap](https://learnitoai.in/sitemap.xml): Search engine sitemap for public pages.
-- [Robots](https://learnitoai.in/robots.txt): Crawl instructions and sitemap location.
-- [PWA Manifest](https://learnitoai.in/manifest.webmanifest): Progressive Web App install metadata.
+- [Sitemap](https://learnitoai.vercel.app/sitemap.xml): Search engine sitemap for public pages.
+- [Robots](https://learnitoai.vercel.app/robots.txt): Crawl instructions and sitemap location.
+- [PWA Manifest](https://learnitoai.vercel.app/manifest.webmanifest): Progressive Web App install metadata.
 
 ## Optional
 
 - [Vercel backup domain](https://learnitoai.vercel.app/): Backup deployment URL if the custom domain is temporarily unavailable.
-- [Private admin page](https://learnitoai.in/admin): Hidden premium dashboard for admin-controlled device activation.
+- [Private admin page](https://learnitoai.vercel.app/admin): Hidden premium dashboard for admin-controlled device activation.

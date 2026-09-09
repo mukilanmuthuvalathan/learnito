@@ -1,67 +1,67 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://learnitoai.in/</loc>
+    <loc>https://learnitoai.vercel.app/</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/about</loc>
+    <loc>https://learnitoai.vercel.app/about</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/privacy-policy</loc>
+    <loc>https://learnitoai.vercel.app/privacy-policy</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/terms-and-conditions</loc>
+    <loc>https://learnitoai.vercel.app/terms-and-conditions</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/how-to-use</loc>
+    <loc>https://learnitoai.vercel.app/how-to-use</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/premium</loc>
+    <loc>https://learnitoai.vercel.app/premium</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/blog</loc>
+    <loc>https://learnitoai.vercel.app/blog</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/ai-study-notes-generator</loc>
+    <loc>https://learnitoai.vercel.app/ai-study-notes-generator</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/practice-quiz-generator</loc>
+    <loc>https://learnitoai.vercel.app/practice-quiz-generator</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/notes-summarizer-for-students</loc>
+    <loc>https://learnitoai.vercel.app/notes-summarizer-for-students</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://learnitoai.in/contact-received</loc>
+    <loc>https://learnitoai.vercel.app/contact-received</loc>
     <lastmod>2026-06-23</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>

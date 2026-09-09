@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://learnitoai.in/sitemap.xml
+Sitemap: https://learnitoai.vercel.app/sitemap.xml
