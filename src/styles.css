@@ -1313,3 +1313,8 @@ li p {
     grid-template-columns: 1fr;
   }
 }
+.timer-actions { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+.timer-actions button { align-items: center; border-radius: 12px; display: inline-flex; font-weight: 800; gap: 6px; justify-content: center; min-height: 42px; }
+.timer-start { background: #2563eb; color: #ffffff; }
+.timer-start:disabled { cursor: not-allowed; opacity: 0.55; }
+.timer-reset { background: #ffffff; border: 1px solid #bfdbfe; color: #2563eb; }

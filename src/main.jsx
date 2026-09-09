@@ -23,6 +23,7 @@ import {
   getUsageStatus,
   incrementUsage
 } from './premium.js';
+import FocusTimer from './FocusTimer.jsx';
 
 const sampleText =
   'Photosynthesis is the process by which plants convert light energy into chemical energy. Chlorophyll absorbs sunlight, carbon dioxide enters through stomata, and water is absorbed by roots. In the chloroplasts, light-dependent reactions create ATP and NADPH, while the Calvin cycle uses carbon dioxide to produce glucose. Oxygen is released as a byproduct.';
@@ -659,6 +660,7 @@ function App() {
       </section>
 
       <aside className="library">
+        <FocusTimer />
         <div className="premium-panel">
           <h2>{usage.premiumActive ? 'Premium active' : 'Premium access'}</h2>
           <p className="muted">
