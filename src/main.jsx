@@ -772,7 +772,7 @@ function App() {
       </aside>
       <footer className="app-footer">
         <div>
-          <strong>Mukilan Muthuvalathan</strong>
+          <strong><a href="https://mukilangenai.vercel.app/" target="_blank" rel="noopener noreferrer">Mukilan Muthuvalathan</a></strong>
           <span>Founder &amp; CEO, Learnito</span>
         </div>
         <nav className="footer-links" aria-label="Learnito pages">
