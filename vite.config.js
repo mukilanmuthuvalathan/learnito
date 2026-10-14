@@ -1,8 +1,29 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import StudyOverview, { HOME_HEADING } from './src/StudyOverview.js';
 
 const base = process.env.GITHUB_PAGES === 'true' ? '/learnito/' : '/';
+
+function studyContentPlugin() {
+  return {
+    name: 'render-visible-study-content',
+    transformIndexHtml(html) {
+      const content = renderToStaticMarkup(React.createElement('main', { className: 'workspace' },
+        React.createElement('header', { className: 'topbar' },
+          React.createElement('div', null,
+            React.createElement('p', { className: 'eyebrow' }, 'Learnito AI'),
+            React.createElement('h1', null, HOME_HEADING)
+          )
+        ),
+        React.createElement(StudyOverview)
+      ));
+      return html.replace('<div id="root"></div>', `<div id="root">${content}</div>`);
+    }
+  };
+}
 
 function inlineCssPlugin() {
   return {
@@ -27,6 +48,7 @@ export default defineConfig({
   base,
   plugins: [
     react(),
+    studyContentPlugin(),
     inlineCssPlugin(),
     VitePWA({
       registerType: 'autoUpdate',

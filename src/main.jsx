@@ -24,6 +24,7 @@ import {
   incrementUsage
 } from './premium.js';
 import FocusTimer from './FocusTimer.jsx';
+import StudyOverview, { HOME_HEADING, HOME_TITLE } from './StudyOverview.js';
 
 const sampleText =
   'Photosynthesis is the process by which plants convert light energy into chemical energy. Chlorophyll absorbs sunlight, carbon dioxide enters through stomata, and water is absorbed by roots. In the chloroplasts, light-dependent reactions create ATP and NADPH, while the Calvin cycle uses carbon dioxide to produce glucose. Oxygen is released as a byproduct.';
@@ -53,7 +54,7 @@ const PAGE_PATHS = {
 };
 const PAGE_META = {
   app: {
-    title: 'AI Study Notes, Summaries & Quiz Generator | Learnito',
+    title: HOME_TITLE,
     description: 'Generate exact key summaries, important concepts, and practice quiz questions from study material. Save notes offline with Learnito AI.'
   },
   about: {
@@ -569,7 +570,7 @@ function App() {
 
             <div>
               <p className="eyebrow">PWA Study Tool</p>
-              <h1>AI Study Notes, Summaries &amp; Quiz Generator</h1>
+              <h1>{HOME_HEADING}</h1>
             </div>
           </div>
           <div className="topbar-actions">
@@ -770,15 +771,16 @@ function App() {
           )}
         </div>
       </aside>
+      <StudyOverview />
       <footer className="app-footer">
         <div>
           <strong><a href="https://mukilangenai.vercel.app/" target="_blank" rel="noopener noreferrer">Mukilan Muthuvalathan</a></strong>
           <span>Founder &amp; CEO, Learnito</span>
         </div>
         <nav className="footer-links" aria-label="Learnito pages">
-          <button type="button" onClick={() => navigate('about')}>About</button>
-          <button type="button" onClick={() => navigate('howToUse')}>How to Use</button>
-          <button type="button" onClick={() => navigate('privacyTerms')}>Privacy Policy + Terms</button>
+          <a href="/about">About</a>
+          <a href="/how-to-use">How to Use</a>
+          <a href="/privacy-policy-terms">Privacy Policy + Terms</a>
         </nav>
       </footer>
       </main>
