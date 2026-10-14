@@ -53,7 +53,7 @@ const PAGE_PATHS = {
 };
 const PAGE_META = {
   app: {
-    title: 'Learnito AI Study Notes Generator',
+    title: 'AI Study Notes, Summaries & Quiz Generator | Learnito',
     description: 'Generate exact key summaries, important concepts, and practice quiz questions from study material. Save notes offline with Learnito AI.'
   },
   about: {
@@ -467,7 +467,7 @@ function App() {
   async function shareLearnito() {
     const shareData = {
       text: SHARE_TEXT,
-      title: 'Learnito AI Study Notes Generator',
+      title: 'AI Study Notes, Summaries & Quiz Generator | Learnito',
       url: SHARE_URL
     };
 
@@ -569,7 +569,7 @@ function App() {
 
             <div>
               <p className="eyebrow">PWA Study Tool</p>
-              <h1>Learnito AI Study Notes Generator</h1>
+              <h1>AI Study Notes, Summaries &amp; Quiz Generator</h1>
             </div>
           </div>
           <div className="topbar-actions">

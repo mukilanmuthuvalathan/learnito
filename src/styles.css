@@ -461,7 +461,8 @@ textarea {
   justify-content: flex-end;
 }
 
-.footer-links button {
+.footer-links button,
+.footer-links a {
   background: #eff6ff;
   border-radius: 16px;
   color: #2563eb;
@@ -1318,3 +1319,8 @@ li p {
 .timer-start { background: #2563eb; color: #ffffff; }
 .timer-start:disabled { cursor: not-allowed; opacity: 0.55; }
 .timer-reset { background: #ffffff; border: 1px solid #bfdbfe; color: #2563eb; }
+
+.js-enabled #seo-fallback { display: none; }
+#seo-fallback { margin: 0 auto; max-width: 860px; padding: 32px; }
+#seo-fallback nav { display: flex; flex-wrap: wrap; gap: 12px; }
+#seo-fallback a { color: #2563eb; font-weight: 700; }
