@@ -1,5 +1,9 @@
 # Learnito AI Study Notes Generator
 
+[Open Learnito AI](https://learnitoai.vercel.app/)
+
+Learnito AI was founded by Mukilan Muthuvalathan. It helps students turn lecture notes and textbook material into summaries, important concepts, and practice quiz questions. Saved notes support offline revision, and the focus timer helps organise study sessions.
+
 Students paste lecture notes, textbook content, or study material, then the app generates a focused study guide with:
 
 - Exact key summary bullet points, up to 30 words each
