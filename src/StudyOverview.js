@@ -6,6 +6,7 @@ export const HOME_TITLE = `${HOME_HEADING} | Learnito`;
 const sections = [
   {
     title: 'Turn lecture notes into a study guide',
+    relatedLink: ['/how-to-use', 'Read the step-by-step guide'],
     body: 'Learnito AI is a study notes generator for students who want to organise lecture notes, textbook passages, and revision material. Paste the content you want to study, give the note a descriptive title, and select Generate. Your guide brings together key summaries, important concepts, and practice quiz questions in one place. Start with a single topic or chapter so you can compare the results with your original material and keep your revision focused.'
   },
   {
@@ -14,6 +15,7 @@ const sections = [
   },
   {
     title: 'Use practice quiz questions for active recall',
+    relatedLink: ['/practice-quiz-generator', 'Explore question and answer practice'],
     body: 'The quiz generator creates questions and short answers from the material you provide. Try answering each question before reading the supplied answer. Compare your response, identify the ideas you missed, and review those parts of the chapter again. You can repeat this process with another topic to build a regular revision routine. Review every generated answer against your source, especially for definitions, dates, formulas, and examples that your teacher expects you to know.'
   },
   {
@@ -42,6 +44,7 @@ const sections = [
   },
   {
     title: 'Troubleshoot a study guide or saved note',
+    relatedLink: ['/privacy-policy', 'Read about saved-note privacy'],
     body: 'If the result is too brief, check whether you pasted enough explanation to describe the topic. Add relevant sentences from your source and generate a fresh guide. If a question seems unclear, read the original passage before using its answer. When a saved note is missing, check that you opened the same browser and device used to save it. Private browsing sessions may not retain notes after closing. Keep your original study material separately so you can recreate a guide if needed. For an app error, email support with the steps you followed and the message shown.'
   }
 ];
@@ -55,15 +58,20 @@ const links = [
   ['/about', 'About Learnito AI'],
   ['/blog', 'Study tips'],
   ['/privacy-policy', 'Privacy policy'],
-  ['/terms-and-conditions', 'Terms and conditions']
+  ['/terms-and-conditions', 'Terms and conditions'],
+  ['/privacy-policy-terms', 'Privacy and terms overview']
 ];
 
 // Shared by the build-time HTML and the interactive app, keeping the guide identical.
 export default function StudyOverview() {
   return React.createElement('section', { className: 'study-overview', 'aria-label': 'Learnito AI study guide' },
-    sections.map(({ title, body }) => React.createElement('article', { key: title },
+    sections.map(({ title, body, relatedLink }) => React.createElement('article', { key: title },
       React.createElement('h2', null, title),
-      React.createElement('p', null, body)
+      React.createElement('p', null, body,
+        relatedLink && React.createElement(React.Fragment, null, ' ',
+          React.createElement('a', { className: 'study-section-link', href: relatedLink[0] }, relatedLink[1])
+        )
+      )
     )),
     React.createElement('nav', { className: 'study-links', 'aria-label': 'Learnito AI guides and information' },
       links.map(([href, label]) => React.createElement('a', { href, key: href }, label))

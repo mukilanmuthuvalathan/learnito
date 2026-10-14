@@ -1356,6 +1356,7 @@ li p {
 
 .study-links a,
 .study-creator a,
+.study-section-link,
 .footer-links a {
   align-items: center;
   color: #2563eb;
@@ -1365,5 +1366,7 @@ li p {
 }
 
 .footer-links a { text-decoration: none; }
+.study-section-link { display: inline; }
 .study-links a:hover,
+.study-section-link:hover,
 .footer-links a:hover { text-decoration: underline; }
