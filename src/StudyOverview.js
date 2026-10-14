@@ -33,6 +33,7 @@ const links = [
   ['/practice-quiz-generator', 'Practice quiz generator'],
   ['/premium', 'Premium access'],
   ['/about', 'About Learnito AI'],
+  ['/blog', 'Study tips'],
   ['/privacy-policy', 'Privacy policy'],
   ['/terms-and-conditions', 'Terms and conditions']
 ];
@@ -46,6 +47,11 @@ export default function StudyOverview() {
     )),
     React.createElement('nav', { className: 'study-links', 'aria-label': 'Learnito AI guides and information' },
       links.map(([href, label]) => React.createElement('a', { href, key: href }, label))
+    ),
+    React.createElement('p', { className: 'study-creator' },
+      'Learnito AI was founded by ',
+      React.createElement('a', { href: 'https://mukilangenai.vercel.app/' }, 'Mukilan Muthuvalathan'),
+      '. Visit the founder\u2019s portfolio to learn more about his projects.'
     )
   );
 }
