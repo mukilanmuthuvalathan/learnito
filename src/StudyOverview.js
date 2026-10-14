@@ -23,6 +23,26 @@ const sections = [
   {
     title: 'Get started with Learnito AI',
     body: 'Free users can generate 10 study notes per month on their device. Premium access enables unlimited generation for 28 days after activation. Read the usage guide for the steps, or visit the premium page for activation details. You can also learn more about the notes summarizer and practice quiz generator using the links below. For feedback or help using the app, use the Feedback link to email Learnito support.'
+  },
+  {
+    title: 'Prepare clear source material',
+    body: 'Choose a passage that explains the topic in complete sentences. Include the definitions, examples, and relationships you need to remember. Remove repeated page headers, footers, and unrelated text before pasting. If you copy from a document, check that words and sentences appear in the correct order. A list of isolated keywords gives the generator less context than a short explanation. Use a title such as Biology: Photosynthesis rather than an unclear label. A descriptive title also makes the saved guide easier to find during your next revision session.'
+  },
+  {
+    title: 'Example: revise a photosynthesis chapter',
+    body: 'Start by pasting a paragraph from your chapter about photosynthesis. Include the role of sunlight, chlorophyll, carbon dioxide, and water if these are covered in your lesson. Generate a guide and compare its summary with the paragraph. Explain the process aloud using your own words. Next, answer a practice question without looking at its answer. If you miss the role of an input or confuse a term, revisit that sentence in the chapter. Save the guide with a clear title and review it again after your next biology class.'
+  },
+  {
+    title: 'Plan a complete focus session',
+    body: 'Before starting the timer, choose a goal you can finish in one sitting. For example, aim to explain three concepts or answer five questions from a saved guide. Spend the first few minutes reading the summary. Use the middle of the session to practise recalling answers and checking them against your notes. Finish by writing down the ideas that still need attention. Pause the timer if you need to step away. When the session ends, take a break and choose a goal for your next session based on what you found difficult.'
+  },
+  {
+    title: 'Use the guide alongside your subject work',
+    body: 'Different subjects need different kinds of practice. For history, compare the summary with your source timeline and explain how events connect. For science, check definitions and describe each stage of a process. For mathematics, use the guide to review explanations, then solve the original exercises yourself. Keep diagrams, worked calculations, and other visual examples available in your textbook. Pasted text may not capture all of their detail. Your teacher\u2019s syllabus and marking guidance can help you decide which topics deserve more revision time before a test.'
+  },
+  {
+    title: 'Troubleshoot a study guide or saved note',
+    body: 'If the result is too brief, check whether you pasted enough explanation to describe the topic. Add relevant sentences from your source and generate a fresh guide. If a question seems unclear, read the original passage before using its answer. When a saved note is missing, check that you opened the same browser and device used to save it. Private browsing sessions may not retain notes after closing. Keep your original study material separately so you can recreate a guide if needed. For an app error, email support with the steps you followed and the message shown.'
   }
 ];
 
