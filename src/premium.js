@@ -146,6 +146,19 @@ export function createDevicePremiumCode(deviceId) {
 
   return `${DEVICE_CODE_PREFIX}-${hashCode(`${DEVICE_CODE_SECRET}:${normalized}`).slice(0, 12)}`;
 }
+
+export function getPremiumAccessProof() {
+  const status = getUsageStatus();
+  if (!status.premiumActive) {
+    return null;
+  }
+
+  const deviceId = getOrCreateDeviceId();
+  return {
+    deviceId,
+    code: createDevicePremiumCode(deviceId)
+  };
+}
 export function setPremiumDevice(deviceId, active) {
   const normalized = deviceId.trim();
 

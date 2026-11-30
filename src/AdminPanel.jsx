@@ -138,6 +138,9 @@ export default function AdminPanel({ onBack, onUsageChange }) {
             <button type="submit">Login</button>
           </form>
           {error && <p className="limit-alert" role="alert">{error}</p>}
+          <button className="secondary-link admin-back-button" type="button" onClick={onBack}>
+            Back to app
+          </button>
         </section>
       </main>
     );

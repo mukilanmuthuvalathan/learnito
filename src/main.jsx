@@ -24,91 +24,57 @@ import {
   incrementUsage
 } from './premium.js';
 import FocusTimer from './FocusTimer.jsx';
-import StudyOverview, { HOME_HEADING, HOME_TITLE } from './StudyOverview.js';
+import { PageLink } from './pages/PageLayout.jsx';
+import {
+  FOUNDER_PORTFOLIO_URL,
+  HOME_HEADING,
+  MOXFORGE_URL,
+  PAGE_ROUTES,
+  PRIMARY_NAV_VIEWS,
+  SUPPORT_MAIL_LINK,
+  WHATSAPP_PREMIUM_LINK,
+  buildRouteHref,
+  getCanonicalUrl,
+  getPageMeta,
+  resolveViewFromPath
+} from './routes.js';
 
 const sampleText =
   'Photosynthesis is the process by which plants convert light energy into chemical energy. Chlorophyll absorbs sunlight, carbon dioxide enters through stomata, and water is absorbed by roots. In the chloroplasts, light-dependent reactions create ATP and NADPH, while the Calvin cycle uses carbon dioxide to produce glucose. Oxygen is released as a byproduct.';
-const WHATSAPP_PREMIUM_LINK = 'https://wa.me/message/6FSCTMUBFVESK1?src=qr';
-const SUPPORT_EMAIL = 'learnitoai@gmail.com';
-const SUPPORT_MAIL_LINK = 'mailto:learnitoai@gmail.com?subject=Learnito%20AI%20Feedback%20and%20Support';
 const SHARE_URL = 'https://learnitoai.vercel.app/';
-const SHARE_TEXT = 'Try Learnito AI Study Notes Generator: summaries, concepts, and quiz questions from study material.';
-const CONTACT_RECEIVED_PATH = '/contact-received';
-const AdminPanel = lazy(() => import('./AdminPanel.jsx'));
-const InfoPages = lazy(() => import('./InfoPages.jsx'));
+const SHARE_TEXT =
+  'Try Learnito AI Study Notes Generator: summaries, concepts, and quiz questions from study material.';
 
-const PAGE_PATHS = {
-  admin: '/admin',
-  about: '/about',
-  app: '/',
-  contact: CONTACT_RECEIVED_PATH,
-  aiStudyNotes: '/ai-study-notes-generator',
-  howToUse: '/how-to-use',
-  notesSummarizer: '/notes-summarizer-for-students',
-  practiceQuiz: '/practice-quiz-generator',
-  premium: '/premium',
-  privacyPolicy: '/privacy-policy',
-  privacyTerms: '/privacy-policy-terms',
-  termsConditions: '/terms-and-conditions',
-  blog: '/blog'
+const AdminPanel = lazy(() => import('./AdminPanel.jsx'));
+const PAGE_COMPONENTS = {
+  about: lazy(() => import('./pages/AboutPage.jsx')),
+  aiStudyNotes: lazy(() => import('./pages/AiStudyNotesPage.jsx')),
+  blog: lazy(() => import('./pages/BlogPage.jsx')),
+  chat: lazy(() => import('./pages/LearnitoChatPage.jsx')),
+  contact: lazy(() => import('./pages/ContactPage.jsx')),
+  guideActiveRecall: lazy(() => import('./pages/guides/ActiveRecallQuizPage.jsx')),
+  guideFocusSession: lazy(() => import('./pages/guides/FocusSessionPage.jsx')),
+  guideGetStarted: lazy(() => import('./pages/guides/GetStartedPage.jsx')),
+  guideLectureNotes: lazy(() => import('./pages/guides/TurnLectureNotesPage.jsx')),
+  guidePhotosynthesisExample: lazy(() => import('./pages/guides/PhotosynthesisExamplePage.jsx')),
+  guidePrepareSource: lazy(() => import('./pages/guides/PrepareSourceMaterialPage.jsx')),
+  guideSaveRoutine: lazy(() => import('./pages/guides/SaveNotesRoutinePage.jsx')),
+  guideSubjectWork: lazy(() => import('./pages/guides/SubjectWorkPage.jsx')),
+  guideSummariesConcepts: lazy(() => import('./pages/guides/ReadSummariesPage.jsx')),
+  guideTroubleshoot: lazy(() => import('./pages/guides/TroubleshootNotesPage.jsx')),
+  howToUse: lazy(() => import('./pages/HowToUsePage.jsx')),
+  notesSummarizer: lazy(() => import('./pages/NotesSummarizerPage.jsx')),
+  practiceQuiz: lazy(() => import('./pages/PracticeQuizPage.jsx')),
+  premium: lazy(() => import('./pages/PremiumPage.jsx')),
+  privacyPolicy: lazy(() => import('./pages/PrivacyPolicyPage.jsx')),
+  privacyTerms: lazy(() => import('./pages/PrivacyTermsPage.jsx')),
+  studyGuides: lazy(() => import('./pages/StudyGuidesPage.jsx')),
+  termsConditions: lazy(() => import('./pages/TermsConditionsPage.jsx'))
 };
-const PAGE_META = {
-  app: {
-    title: HOME_TITLE,
-    description: 'Generate exact key summaries, important concepts, and practice quiz questions from study material. Save notes offline with Learnito AI.'
-  },
-  about: {
-    title: 'About Learnito AI',
-    description: 'Learn about Learnito AI, founded by Mukilan Muthuvalathan to help students create smarter notes, summaries, and quizzes.'
-  },
-  howToUse: {
-    title: 'How to Use Learnito AI',
-    description: 'Learn how to paste notes, generate summaries, practice quiz questions, and save study notes offline in Learnito AI.'
-  },
-  privacyPolicy: {
-    title: 'Learnito AI Privacy Policy',
-    description: 'Read the Learnito AI privacy policy covering saved notes, analytics, cookies, and student-friendly data protection.'
-  },
-  termsConditions: {
-    title: 'Learnito AI Terms and Conditions',
-    description: 'Read Learnito AI terms for educational use, user responsibilities, premium access, payments, and liability limits.'
-  },
-  premium: {
-    title: 'Learnito AI Premium Access',
-    description: 'Learnito AI premium gives unlimited note generation for 28 days after admin activation by device ID.'
-  },
-  blog: {
-    title: 'Learnito AI Blog for Students',
-    description: 'Study tips and SEO pages for AI study notes, practice quiz generation, and notes summarizing for students.'
-  },
-  aiStudyNotes: {
-    title: 'AI Study Notes Generator',
-    description: 'Use Learnito AI to convert study material into exact bullet notes, important concepts, and practice questions.'
-  },
-  practiceQuiz: {
-    title: 'Practice Quiz Generator for Students',
-    description: 'Generate practice quiz questions with short, simple answers from your study material using Learnito AI.'
-  },
-  notesSummarizer: {
-    title: 'Notes Summarizer for Students',
-    description: 'Summarize lecture notes and textbook content into short exact bullet points for faster revision with Learnito AI.'
-  },
-  privacyTerms: {
-    title: 'Learnito AI Privacy Policy and Terms',
-    description: 'Simple student-friendly privacy and terms for using Learnito AI study notes generator.'
-  },
-  contact: {
-    title: 'Learnito AI Contact Received',
-    description: 'Learnito AI contact and premium request confirmation page.'
-  },
-  admin: {
-    title: 'Learnito AI Admin',
-    description: 'Private Learnito AI admin panel.'
-  }
-};
-const INFO_PAGE_VIEWS = new Set(['howToUse', 'privacyTerms', 'about', 'aiStudyNotes', 'practiceQuiz', 'notesSummarizer', 'privacyPolicy', 'termsConditions', 'premium', 'blog']);
+
 const ASSET_BASE = import.meta.env.BASE_URL;
 const GA_MEASUREMENT_ID = 'G-5V26Y64H1J';
+
 const updateServiceWorker = registerSW({
   immediate: true,
   onNeedRefresh() {
@@ -170,18 +136,22 @@ function loadAnalyticsWhenReady() {
 function updatePageMeta(view) {
   if (typeof document === 'undefined') return;
 
-  const meta = PAGE_META[view] || PAGE_META.app;
+  const meta = getPageMeta(view);
+  const canonicalUrl = getCanonicalUrl(view);
   document.title = meta.title;
 
-  const description = document.querySelector('meta[name="description"]');
-  if (description) {
-    description.setAttribute('content', meta.description);
-  }
+  const setMeta = (selector, attr, value) => {
+    const node = document.querySelector(selector);
+    if (node) node.setAttribute(attr, value);
+  };
 
-  const canonical = document.querySelector('link[rel="canonical"]');
-  if (canonical) {
-    canonical.setAttribute('href', `https://learnitoai.vercel.app${PAGE_PATHS[view] || '/'}`);
-  }
+  setMeta('meta[name="description"]', 'content', meta.description);
+  setMeta('link[rel="canonical"]', 'href', canonicalUrl);
+  setMeta('meta[property="og:title"]', 'content', meta.title);
+  setMeta('meta[property="og:description"]', 'content', meta.description);
+  setMeta('meta[property="og:url"]', 'content', canonicalUrl);
+  setMeta('meta[name="twitter:title"]', 'content', meta.title);
+  setMeta('meta[name="twitter:description"]', 'content', meta.description);
 }
 
 function App() {
@@ -193,7 +163,6 @@ function App() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [deviceId, setDeviceId] = useState('');
   const [premiumCode, setPremiumCode] = useState('');
-  const [generatedActivationLink, setGeneratedActivationLink] = useState('');
   const [usage, setUsage] = useState({ count: 0, limit: 10, premiumActive: false });
   const [status, setStatus] = useState('Ready offline');
   const [copied, setCopied] = useState(false);
@@ -203,7 +172,7 @@ function App() {
   const [installReady, setInstallReady] = useState(false);
   const [installHelp, setInstallHelp] = useState('');
   const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [view, setView] = useState(() => getViewFromPath());
+  const [view, setView] = useState(() => resolveViewFromPath(window.location.pathname, ASSET_BASE));
   const limitReached = !usage.premiumActive && usage.count >= usage.limit;
 
   useEffect(() => {
@@ -214,12 +183,14 @@ function App() {
     handlePremiumActivationLink(currentDeviceId);
 
     const loadSavedNotes = () => {
-      loadStorage().then(({ getNotes }) => getNotes()).then((storedNotes) => {
-        setNotes(storedNotes);
-        if (storedNotes[0]) {
-          openNote(storedNotes[0]);
-        }
-      });
+      loadStorage()
+        .then(({ getNotes }) => getNotes())
+        .then((storedNotes) => {
+          setNotes(storedNotes);
+          if (storedNotes[0]) {
+            openNote(storedNotes[0]);
+          }
+        });
     };
 
     if ('requestIdleCallback' in window) {
@@ -233,10 +204,10 @@ function App() {
     updatePageMeta(view);
   }, [view]);
 
-
   useEffect(() => {
     function handlePopState() {
-      setView(getViewFromPath());
+      setView(resolveViewFromPath(window.location.pathname, ASSET_BASE));
+      window.scrollTo(0, 0);
     }
 
     window.addEventListener('popstate', handlePopState);
@@ -266,7 +237,6 @@ function App() {
     };
   }, []);
 
-
   useEffect(() => {
     function handleUpdateReady() {
       setUpdateAvailable(true);
@@ -276,6 +246,7 @@ function App() {
     window.addEventListener('learnito-update-ready', handleUpdateReady);
     return () => window.removeEventListener('learnito-update-ready', handleUpdateReady);
   }, []);
+
   const wordCount = useMemo(() => {
     return sourceText.trim() ? sourceText.trim().split(/\s+/).length : 0;
   }, [sourceText]);
@@ -401,7 +372,7 @@ function App() {
 
     if (!premiumDeviceId || !premiumKey) return;
 
-    const cleanUrl = window.location.pathname || '/';
+    const cleanUrl = window.location.pathname || ASSET_BASE;
     window.history.replaceState({}, '', cleanUrl);
 
     if (premiumDeviceId !== currentDeviceId) {
@@ -423,6 +394,7 @@ function App() {
     setMessage('Premium is activated on this device.');
     setStatus('Premium is activated');
   }
+
   function activatePremium() {
     setError('');
     setMessage('');
@@ -460,9 +432,13 @@ function App() {
   }
 
   function navigate(nextView) {
-    const path = nextView === 'admin' ? '/admin' : PAGE_PATHS[nextView] || PAGE_PATHS.app;
-    window.history.pushState({}, '', path);
-    setView(nextView);
+    const targetView = PAGE_ROUTES[nextView] ? nextView : 'app';
+    const nextHref = buildRouteHref(targetView, ASSET_BASE);
+    if (window.location.pathname !== nextHref) {
+      window.history.pushState({}, '', nextHref);
+    }
+    setView(targetView);
+    window.scrollTo(0, 0);
   }
 
   async function shareLearnito() {
@@ -497,6 +473,7 @@ function App() {
     await updateServiceWorker(true);
     window.location.reload();
   }
+
   async function installApp() {
     if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone) {
       setStatus('Learnito app is already installed');
@@ -524,82 +501,118 @@ function App() {
 
   if (view === 'admin') {
     return (
-      <Suspense fallback={<main className="admin-page"><section className="admin-login-card"><p>Loading admin...</p></section></main>}>
+      <Suspense
+        fallback={
+          <main className="admin-page">
+            <section className="admin-login-card">
+              <p>Loading admin...</p>
+            </section>
+          </main>
+        }
+      >
         <AdminPanel onBack={() => navigate('app')} onUsageChange={setUsage} />
       </Suspense>
     );
   }
 
-  if (view === 'contact') {
+  const DedicatedPage = PAGE_COMPONENTS[view];
+  if (DedicatedPage) {
     return (
-      <Suspense fallback={<main className="contact-page"><section className="contact-card"><p>Loading...</p></section></main>}>
-        <InfoPages view="contact" onBack={() => navigate('app')} onNavigate={navigate} />
-      </Suspense>
-    );
-  }
-
-  if (INFO_PAGE_VIEWS.has(view)) {
-    return (
-      <Suspense fallback={<main className="info-page"><section className="info-shell"><p>Loading...</p></section></main>}>
-        <InfoPages view={view} onBack={() => navigate('app')} onNavigate={navigate} />
+      <Suspense
+        fallback={
+          <main className="info-page">
+            <section className="info-shell">
+              <p>Loading page...</p>
+            </section>
+          </main>
+        }
+      >
+        <DedicatedPage
+          onNavigate={navigate}
+          onUsageChange={setUsage}
+          notes={notes}
+          onNotesChange={setNotes}
+          onOpenNote={(note) => {
+            openNote(note);
+            navigate('app');
+          }}
+        />
       </Suspense>
     );
   }
 
   return (
     <>
-      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       {updateAvailable && (
         <div className="update-banner" role="status" aria-live="polite">
           <span>New Learnito update is ready on this device.</span>
-          <button type="button" onClick={handleAppUpdate}>Update app</button>
+          <button type="button" onClick={handleAppUpdate}>
+            Update app
+          </button>
         </div>
       )}
       <main id="main-content" className="app-shell">
-      <section className="workspace">
-        <header className="topbar">
-          <div className="brand-heading">
-                        <img
-              src={`${ASSET_BASE}learnito-logo-small.png`}
-              alt="Learnito AI logo"
-              width="82"
-              height="82"
-              decoding="async"
-              fetchPriority="high"
-            />
+        <section className="workspace">
+          <header className="topbar">
+            <div className="brand-heading">
+              <img
+                src={`${ASSET_BASE}learnito-logo-small.png`}
+                alt="Learnito AI logo"
+                width="82"
+                height="82"
+                decoding="async"
+                fetchPriority="high"
+              />
 
-            <div>
-              <p className="eyebrow">PWA Study Tool</p>
-              <h1>{HOME_HEADING}</h1>
+              <div>
+                <p className="eyebrow">PWA Study Tool</p>
+                <h1>{HOME_HEADING}</h1>
+              </div>
             </div>
-          </div>
-          <div className="topbar-actions">
-            <button className="utility-button" type="button" onClick={shareLearnito}>
-              <Share2 size={17} />
-              Share
-            </button>
-            <a className="utility-button" href={SUPPORT_MAIL_LINK}>
-              <Mail size={17} />
-              Feedback
-            </a>
-            <button
-              aria-label="Install Learnito app"
-              className="install-button"
-              type="button"
-              onClick={installApp}
-            >
-              <MonitorDown size={17} />
-              {installReady ? 'Install App' : 'Install'}
-            </button>
-            <div className="status-pill" role="status" aria-live="polite">
-              <CheckCircle2 size={16} />
-              {status}
+            <div className="topbar-actions">
+              <button className="utility-button" type="button" onClick={shareLearnito}>
+                <Share2 size={17} />
+                Share
+              </button>
+              <a className="utility-button" href={SUPPORT_MAIL_LINK}>
+                <Mail size={17} />
+                Feedback
+              </a>
+              <button
+                aria-label="Install Learnito app"
+                className="install-button"
+                type="button"
+                onClick={installApp}
+              >
+                <MonitorDown size={17} />
+                {installReady ? 'Install App' : 'Install'}
+              </button>
+              <div className="status-pill" role="status" aria-live="polite">
+                <CheckCircle2 size={16} />
+                {status}
+              </div>
+              {installHelp && <p className="install-help">{installHelp}</p>}
             </div>
-            {installHelp && <p className="install-help">{installHelp}</p>}
-          </div>
-        </header>
+          </header>
 
-        <div className="editor-grid">
+          <nav className="page-top-nav home-page-nav" aria-label="Learnito primary pages">
+            {PRIMARY_NAV_VIEWS.map((navView) => (
+              <PageLink
+                key={navView}
+                view={navView}
+                onNavigate={navigate}
+                className={navView === 'app' ? 'page-nav-link active' : 'page-nav-link'}
+                ariaCurrent={navView === 'app' ? 'page' : undefined}
+              >
+                {PAGE_ROUTES[navView].label}
+              </PageLink>
+            ))}
+          </nav>
+
+          <div className="editor-grid">
             <section className="input-panel">
               <div className="panel-header">
                 <div>
@@ -622,17 +635,17 @@ function App() {
               <label className="field-label" htmlFor="source-text">
                 Study material
               </label>
-            <textarea
-              id="source-text"
-              value={sourceText}
-              onChange={(event) => setSourceText(event.target.value)}
-              onFocus={() => {
-                if (sourceText === sampleText) {
-                  setSourceText('');
-                }
-              }}
-              placeholder="Paste textbook content, class notes, or revision material..."
-            />
+              <textarea
+                id="source-text"
+                value={sourceText}
+                onChange={(event) => setSourceText(event.target.value)}
+                onFocus={() => {
+                  if (sourceText === sampleText) {
+                    setSourceText('');
+                  }
+                }}
+                placeholder="Paste textbook content, class notes, or revision material..."
+              />
 
               <div className="actions">
                 <button type="button" onClick={handleGenerate} disabled={isGenerating}>
@@ -657,71 +670,70 @@ function App() {
                 <StudyGuide guide={guide} />
               )}
             </section>
-        </div>
-      </section>
+          </div>
+        </section>
 
-      <aside className="library">
-        <FocusTimer />
-        <div className="premium-panel">
-          <h2>{usage.premiumActive ? 'Premium active' : 'Premium access'}</h2>
-          <p className="muted">
-            {usage.premiumActive
-              ? 'Premium active on this device. Unlimited note generation is available for 28 days from activation.'
-              : `${usage.count}/${usage.limit} free generated notes used this month. Free users get 10 notes per month.`}
-          </p>
-          {!usage.premiumActive && (
-            <ul className="premium-benefits">
-              <li>10 free notes every month</li>
-              <li>Premium gives unlimited notes for 28 days</li>
-              <li>WhatsApp payment and activation support</li>
-              <li>Safe and secure payment guidance</li>
-            </ul>
-          )}
+        <aside className="library">
+          <FocusTimer />
+          <div className="premium-panel">
+            <h2>{usage.premiumActive ? 'Premium active' : 'Premium access'}</h2>
+            <p className="muted">
+              {usage.premiumActive
+                ? 'Premium active on this device. Unlimited note generation is available for 28 days from activation.'
+                : `${usage.count}/${usage.limit} free generated notes used this month. Free users get 10 notes per month.`}
+            </p>
+            {!usage.premiumActive && (
+              <ul className="premium-benefits">
+                <li>10 free notes every month</li>
+                <li>Premium gives unlimited notes + Learnito AI Chat for 28 days</li>
+                <li>WhatsApp payment and activation support</li>
+                <li>Safe and secure payment guidance</li>
+              </ul>
+            )}
 
-          {message && <p className="premium-message" role="status" aria-live="polite">{message}</p>}
-          {error && <p className="limit-alert" role="alert">{error}</p>}
+            {message && (
+              <p className="premium-message" role="status" aria-live="polite">
+                {message}
+              </p>
+            )}
+            {error && (
+              <p className="limit-alert" role="alert">
+                {error}
+              </p>
+            )}
 
-          <div className="device-box">
-            <span>Your device ID</span>
-            <div>
-              <input id="device-id" aria-label="Your device ID" readOnly value={deviceId} />
-              <button className="copy-device-button" type="button" onClick={copyDeviceId} aria-label="Copy device ID">
-                <Copy size={16} />
-                {copied ? 'Copied' : 'Copy'}
+            <div className="device-box">
+              <span>Your device ID</span>
+              <div>
+                <input id="device-id" aria-label="Your device ID" readOnly value={deviceId} />
+                <button
+                  className="copy-device-button"
+                  type="button"
+                  onClick={copyDeviceId}
+                  aria-label="Copy device ID"
+                >
+                  <Copy size={16} />
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+
+            <label className="field-label compact" htmlFor="premium-code">
+              Premium code
+            </label>
+            <div className="premium-form">
+              <input
+                id="premium-code"
+                value={premiumCode}
+                onChange={(event) => setPremiumCode(event.target.value)}
+                placeholder="LA-..."
+              />
+              <button type="button" onClick={activatePremium}>
+                Activate
               </button>
             </div>
-          </div>
 
-          <label className="field-label compact" htmlFor="premium-code">
-            Premium code
-          </label>
-          <div className="premium-form">
-            <input
-              id="premium-code"
-              value={premiumCode}
-              onChange={(event) => setPremiumCode(event.target.value)}
-              placeholder="LA-..."
-            />
-            <button type="button" onClick={activatePremium}>Activate</button>
-          </div>
-
-          {!usage.premiumActive && (
-            <a
-              className="premium-access-button"
-              href={WHATSAPP_PREMIUM_LINK}
-              rel="noreferrer"
-              target="_blank"
-            >
-              Access Premium
-            </a>
-          )}
-
-          {limitReached && (
-            <div className="whatsapp-payment-card">
-              <img src={`${ASSET_BASE}whatsapp-qr.jpeg`} alt="WhatsApp premium payment QR code" />
-              <h3>Free trial finished</h3>
-              <p>You used 10 free note generations this month.</p>
-              <p>Scan this WhatsApp QR to pay for premium and send your device ID for activation.</p>
+            {!usage.premiumActive && (
               <a
                 className="premium-access-button"
                 href={WHATSAPP_PREMIUM_LINK}
@@ -730,79 +742,110 @@ function App() {
               >
                 Access Premium
               </a>
-              <strong>Safe and secure WhatsApp payment support.</strong>
-            </div>
-          )}
-        </div>
+            )}
 
-        <div className="library-header">
-          <div>
-            <p className="eyebrow">Offline Library</p>
-            <h2>Saved notes</h2>
-          </div>
-          <button className="icon-button" type="button" onClick={startNewNote} aria-label="Create note">
-            <Plus size={18} />
-          </button>
-        </div>
+            <p className="sidebar-page-link-wrap">
+              <PageLink view="premium" onNavigate={navigate} className="study-section-link">
+                Open full Premium details page
+              </PageLink>
+            </p>
 
-        <div className="note-list">
-          {notes.length === 0 ? (
-            <p className="muted">Saved notes will be available here, even offline.</p>
-          ) : (
-            notes.map((note) => (
-              <article
-                className={note.id === activeNoteId ? 'note-card active' : 'note-card'}
-                key={note.id}
-              >
-                <button type="button" onClick={() => openNote(note)} aria-label={`Open ${note.title}`}>
-                  <strong>{note.title}</strong>
-                  <span>{new Date(note.updatedAt).toLocaleString()}</span>
-                </button>
-                <button
-                  className="delete-button"
-                  type="button"
-                  onClick={() => handleDelete(note.id)}
-                  aria-label={`Delete ${note.title}`}
+            {limitReached && (
+              <div className="whatsapp-payment-card">
+                <img src={`${ASSET_BASE}whatsapp-qr.jpeg`} alt="WhatsApp premium payment QR code" />
+                <h3>Free trial finished</h3>
+                <p>You used 10 free note generations this month.</p>
+                <p>Scan this WhatsApp QR to pay for premium and send your device ID for activation.</p>
+                <a
+                  className="premium-access-button"
+                  href={WHATSAPP_PREMIUM_LINK}
+                  rel="noreferrer"
+                  target="_blank"
                 >
-                  <Trash2 size={16} />
-                </button>
-              </article>
-            ))
-          )}
-        </div>
-      </aside>
-      <StudyOverview />
-      <footer className="app-footer">
-        <div>
-          <strong><a href="https://mukilangenai.vercel.app/" target="_blank" rel="noopener noreferrer">Mukilan Muthuvalathan</a></strong>
-          <span>Founder &amp; CEO, Learnito</span>
-        </div>
-        <nav className="footer-links" aria-label="Learnito pages">
-          <a href="/about">About</a>
-          <a href="/how-to-use">How to Use</a>
-          <a href="/privacy-policy-terms">Privacy Policy + Terms</a>
-        </nav>
-      </footer>
+                  Access Premium
+                </a>
+                <strong>Safe and secure WhatsApp payment support.</strong>
+              </div>
+            )}
+          </div>
+
+          <div className="library-header">
+            <div>
+              <p className="eyebrow">Offline Library</p>
+              <h2>Saved notes</h2>
+            </div>
+            <button
+              className="icon-button"
+              type="button"
+              onClick={startNewNote}
+              aria-label="Create note"
+            >
+              <Plus size={18} />
+            </button>
+          </div>
+
+          <div className="note-list">
+            {notes.length === 0 ? (
+              <p className="muted">Saved notes will be available here, even offline.</p>
+            ) : (
+              notes.map((note) => (
+                <article
+                  className={note.id === activeNoteId ? 'note-card active' : 'note-card'}
+                  key={note.id}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openNote(note)}
+                    aria-label={`Open ${note.title}`}
+                  >
+                    <strong>{note.title}</strong>
+                    <span>{new Date(note.updatedAt).toLocaleString()}</span>
+                  </button>
+                  <button
+                    className="delete-button"
+                    type="button"
+                    onClick={() => handleDelete(note.id)}
+                    aria-label={`Delete ${note.title}`}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </article>
+              ))
+            )}
+          </div>
+        </aside>
+
+        <footer className="app-footer">
+          <p className="footer-copyright">&copy; 2026 LEARNITO AI. All rights reserved</p>
+          <div className="footer-founder-credit">
+            <strong>
+              <a
+                href={FOUNDER_PORTFOLIO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-hidden-link"
+              >
+                Mukilan Muthuvalathan
+              </a>
+            </strong>
+            <span>
+              Founder &amp; CEO,{' '}
+              <a
+                href={MOXFORGE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-hidden-link"
+              >
+                Moxforge
+              </a>
+            </span>
+          </div>
+        </footer>
       </main>
     </>
   );
 }
 
-function getViewFromPath() {
-  if (window.location.pathname === '/admin') return 'admin';
-  if (window.location.pathname === PAGE_PATHS.contact) return 'contact';
-  if (window.location.pathname === PAGE_PATHS.aiStudyNotes) return 'aiStudyNotes';
-  if (window.location.pathname === PAGE_PATHS.howToUse) return 'howToUse';
-  if (window.location.pathname === PAGE_PATHS.notesSummarizer) return 'notesSummarizer';
-  if (window.location.pathname === PAGE_PATHS.practiceQuiz) return 'practiceQuiz';
-  if (window.location.pathname === PAGE_PATHS.premium) return 'premium';
-  if (window.location.pathname === PAGE_PATHS.privacyPolicy) return 'privacyPolicy';
-  if (window.location.pathname === PAGE_PATHS.privacyTerms) return 'privacyTerms';
-  if (window.location.pathname === PAGE_PATHS.termsConditions) return 'termsConditions';
-  if (window.location.pathname === PAGE_PATHS.blog) return 'blog';
-  if (window.location.pathname === PAGE_PATHS.about) return 'about';
-  return 'app';
-}
 function StudyGuide({ guide }) {
   return (
     <div className="study-guide">

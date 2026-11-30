@@ -1,0 +1,8 @@
+{
+  "name": "Learnito AI Study Notes Generator",
+  "description": "AI-powered PWA that generates study summaries, important concepts, and practice quizzes from pasted study material, with offline saved notes and separate dedicated pages for every guide and link.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
