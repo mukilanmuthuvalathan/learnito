@@ -15,8 +15,8 @@ const SECTIONS = [
     body: 'Learnito creates a device ID in your browser so premium access can be activated for one device. Admin activation links work only for the matching device ID.'
   },
   {
-    title: 'Payments',
-    body: 'Premium requests are handled through WhatsApp support. Always confirm payment details before paying. Premium access lasts 28 days after activation.'
+    title: 'Payments and learning device',
+    body: 'Please complete your Premium payment directly from the device you intend to use for learning. Premium access lasts 28 days after activation and runs only on the device from which it is paid. Always confirm payment details before paying.'
   },
   {
     title: 'Terms of use',

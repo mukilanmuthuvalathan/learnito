@@ -12,7 +12,7 @@ const SECTIONS = [
   },
   {
     title: 'Premium payment terms',
-    body: 'Free users get 10 note generations per month. Premium gives unlimited note generation for 28 days after activation on one device.'
+    body: 'Free users get 10 note generations per month. Premium unlocks unlimited study notes and Learnito AI Chat for 28 days. Please make the payment from the same device you will use for learning, as Premium access runs only on the device from which it is paid.'
   },
   {
     title: 'Limitation of liability',
