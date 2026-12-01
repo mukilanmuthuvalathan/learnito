@@ -37,9 +37,14 @@ function studyContentPlugin() {
             React.createElement(
               'div',
               null,
-              React.createElement('p', { className: 'eyebrow' }, 'Learnito AI'),
+              React.createElement('p', { className: 'eyebrow' }, 'Learnito Study App'),
               React.createElement('h1', null, HOME_HEADING)
             )
+          ),
+          React.createElement(
+            'p',
+            { className: 'info-intro' },
+            'Learnito AI is the official Learnito study notes generator for students. Paste lecture notes or textbook chapters to generate concise key summaries, important concepts, and practice quiz questions, ask Learnito AI Chat for topic explanations, and save Learnito study notes offline on your device.'
           ),
           React.createElement(
             StudyOverview as React.ComponentType<{ baseUrl?: string }>,
@@ -59,6 +64,30 @@ function buildStaticPageHtml(baseHtml: string, view: string): string {
   const safeDesc = escapeHtml(route.description);
   const safeCanonical = escapeHtml(canonicalUrl);
   const homeHref = buildRouteHref('app', base);
+  const robotsContent =
+    view === 'admin' ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1';
+
+  const breadcrumbJsonLd =
+    view === 'admin'
+      ? ''
+      : `\n    <script type="application/ld+json">${JSON.stringify({
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: 'Learnito AI',
+              item: 'https://learnitoai.vercel.app/'
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: route.heading,
+              item: canonicalUrl
+            }
+          ]
+        })}</script>`;
 
   const fallbackMarkup = renderToStaticMarkup(
     React.createElement(
@@ -90,6 +119,10 @@ function buildStaticPageHtml(baseHtml: string, view: string): string {
       `<meta name="description" content="${safeDesc}" />`
     )
     .replace(
+      /<meta\s+name="robots"[\s\S]*?\/>/,
+      `<meta name="robots" content="${robotsContent}" />`
+    )
+    .replace(
       /<link\s+rel="canonical"[\s\S]*?\/>/,
       `<link rel="canonical" href="${safeCanonical}" />`
     )
@@ -113,7 +146,11 @@ function buildStaticPageHtml(baseHtml: string, view: string): string {
       /<meta\s+name="twitter:description"[\s\S]*?\/>/,
       `<meta name="twitter:description" content="${safeDesc}" />`
     )
-    .replace(/<div id="root">[\s\S]*?<\/div>(\s*<script)/, `<div id="root">${fallbackMarkup}</div>$1`);
+    .replace('</head>', `${breadcrumbJsonLd}\n  </head>`)
+    .replace(
+      /<div id="root">[\s\S]*?<\/div>(\s*(?:<script|<\/body>))/,
+      `<div id="root">${fallbackMarkup}</div>$1`
+    );
 }
 
 function inlineCssAndEmitSeparatePagesPlugin(): Plugin {

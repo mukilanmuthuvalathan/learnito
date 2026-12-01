@@ -32,6 +32,7 @@ import { PageLink } from './pages/PageLayout.jsx';
 import {
   FOUNDER_PORTFOLIO_URL,
   HOME_HEADING,
+  HOME_TITLE,
   MOXFORGE_URL,
   PAGE_ROUTES,
   PRIMARY_NAV_VIEWS,
@@ -168,6 +169,11 @@ function updatePageMeta(view) {
   };
 
   setMeta('meta[name="description"]', 'content', meta.description);
+  setMeta(
+    'meta[name="robots"]',
+    'content',
+    view === 'admin' ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1'
+  );
   setMeta('link[rel="canonical"]', 'href', canonicalUrl);
   setMeta('meta[property="og:title"]', 'content', meta.title);
   setMeta('meta[property="og:description"]', 'content', meta.description);
@@ -517,7 +523,7 @@ function App() {
   async function shareLearnito() {
     const shareData = {
       text: SHARE_TEXT,
-      title: 'AI Study Notes, Summaries & Quiz Generator | Learnito',
+      title: HOME_TITLE,
       url: SHARE_URL
     };
 
@@ -645,7 +651,7 @@ function App() {
               />
 
               <div>
-                <p className="eyebrow">PWA Study Tool</p>
+                <p className="eyebrow">Learnito Study App</p>
                 <h1>{HOME_HEADING}</h1>
               </div>
             </div>

@@ -10,14 +10,14 @@ export { HOME_HEADING, HOME_TITLE };
 
 export const STUDY_OVERVIEW_LINKS = [
   ['chat', 'Learnito AI chat'],
-  ['studyGuides', '10 Study guides'],
+  ['studyGuides', 'Learnito study guides'],
   ['howToUse', 'How to use Learnito AI'],
-  ['aiStudyNotes', 'AI study notes generator'],
-  ['notesSummarizer', 'Notes summarizer'],
+  ['aiStudyNotes', 'Learnito study notes generator'],
+  ['notesSummarizer', 'Learnito notes summarizer'],
   ['practiceQuiz', 'Practice quiz generator'],
   ['premium', 'Premium access'],
   ['about', 'About Learnito AI'],
-  ['blog', 'Study tips'],
+  ['blog', 'Learnito study tips'],
   ['privacyPolicy', 'Privacy policy'],
   ['termsConditions', 'Terms and conditions'],
   ['privacyTerms', 'Privacy and terms overview'],

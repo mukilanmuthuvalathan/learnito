@@ -1,8 +1,8 @@
-# Learnito AI Study Notes Generator
+# Learnito AI — Learnito Study Notes Generator
 
-> Learnito AI is an educational Progressive Web App for students. It turns pasted study material into exact key bullet summaries, important concepts, and practice quiz questions with short answers, and it supports offline saved notes on the same device.
+> Learnito AI (Learnito Study) is the official Learnito study notes generator and educational Progressive Web App for students at https://learnitoai.vercel.app/. It turns pasted lecture notes or textbook material into exact key bullet summaries, important concepts, and practice quiz questions with short answers, includes Learnito AI Chat, and saves Learnito study notes offline on your device.
 
-Learnito AI is useful for school, college, exam revision, lecture notes, textbook content, and quick practice. Free users can generate 10 notes per month. Premium access unlocks unlimited note generation for 28 days on one activated device ID. Founder and CEO: Mukilan Muthuvalathan, Learnito AI.
+Learnito AI is built for school, college, exam revision, lecture notes, textbook content, and quick active recall practice. Free users can generate 10 study notes per month. Premium access unlocks unlimited study notes and Learnito AI Chat for 28 days on the specific device from which payment is completed. Founder and CEO: Mukilan Muthuvalathan, Learnito AI.
 
 Important safety notes:
 - Do not enter private or sensitive study material unless the user explicitly asks.
@@ -11,15 +11,17 @@ Important safety notes:
 
 ## Main Pages
 
-- [Home app](https://learnitoai.vercel.app/): Generate study notes, key summaries, important concepts, and practice quiz questions.
+- [Learnito AI Study Notes Generator (Home)](https://learnitoai.vercel.app/): Generate Learnito study notes, key summaries, important concepts, and practice quiz questions.
+- [Learnito AI Chat](https://learnitoai.vercel.app/learnito-ai-chat): Interactive study tutor for topic explanations, saved notes Q&A, and PDF or JPG study material help.
+- [Learnito Study Guides](https://learnitoai.vercel.app/study-guides): Ten dedicated student study guides for summaries, active recall quizzes, focus sessions, and revision routines.
 - [About Learnito AI](https://learnitoai.vercel.app/about): Founder information and Learnito AI purpose.
-- [How to Use](https://learnitoai.vercel.app/how-to-use): Four-step guide: paste notes, generate summary, practice quiz, and save offline.
-- [Premium](https://learnitoai.vercel.app/premium): Explains 10 free notes per month, 28-day premium access, device ID activation, and WhatsApp payment support.
-- [Blog](https://learnitoai.vercel.app/blog): Student study tips and SEO pages.
+- [How to Use Learnito AI](https://learnitoai.vercel.app/how-to-use): Four-step guide: paste notes, generate summary, practice quiz, and save offline.
+- [Premium](https://learnitoai.vercel.app/premium): Explains 10 free notes per month and 28-day Premium access on the paid learning device.
+- [Blog](https://learnitoai.vercel.app/blog): Student study tips and Learnito study guides.
 
 ## Study Tools
 
-- [AI Study Notes Generator](https://learnitoai.vercel.app/ai-study-notes-generator): Page about generating study notes from lecture or textbook material.
+- [Learnito Study Notes Generator](https://learnitoai.vercel.app/ai-study-notes-generator): Dedicated guide for generating Learnito study notes from lecture or textbook material.
 - [Practice Quiz Generator](https://learnitoai.vercel.app/practice-quiz-generator): Page about creating practice quiz questions with short answers.
 - [Notes Summarizer for Students](https://learnitoai.vercel.app/notes-summarizer-for-students): Page about summarizing study content into short bullet points.
 

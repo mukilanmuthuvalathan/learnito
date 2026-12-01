@@ -1,7 +1,7 @@
 import { STUDY_GUIDES } from './studyGuidesData.js';
 
-export const HOME_HEADING = 'AI Study Notes, Summaries & Quiz Generator';
-export const HOME_TITLE = `${HOME_HEADING} | Learnito`;
+export const HOME_HEADING = 'Learnito AI Study Notes Generator';
+export const HOME_TITLE = 'Learnito AI — Study Notes Generator, Summaries & Quiz';
 
 export const SITE_ORIGIN = 'https://learnitoai.vercel.app';
 export const SUPPORT_EMAIL = 'learnitoai@gmail.com';
@@ -31,11 +31,11 @@ export const PAGE_ROUTES = {
     view: 'app',
     path: '/',
     label: 'Study Generator',
-    eyebrow: 'PWA Study Tool',
+    eyebrow: 'Learnito Study App',
     heading: HOME_HEADING,
     title: HOME_TITLE,
     description:
-      'Generate exact key summaries, important concepts, and practice quiz questions from study material. Save notes offline with Learnito AI.'
+      'Learnito AI is the official Learnito study notes generator. Turn lecture notes into summaries, key concepts, and practice quizzes you can save offline.'
   },
   chat: {
     view: 'chat',
@@ -43,9 +43,9 @@ export const PAGE_ROUTES = {
     label: 'Learnito AI Chat',
     eyebrow: 'Interactive Study Tutor',
     heading: 'Learnito AI Chat',
-    title: 'Learnito AI Chat — Topic Explanations, Saved Notes & PDF/JPG Study Help',
+    title: 'Learnito AI Chat — Study Tutor, Saved Notes & PDF Help',
     description:
-      'Chat with Learnito AI for clear topic explanations, ask questions about your saved notes, and upload PDF or JPG study materials for instant revision help.'
+      'Chat with Learnito AI for clear topic explanations, ask questions about your saved Learnito study notes, and upload PDF or JPG files for instant revision help.'
   },
   studyGuides: {
     view: 'studyGuides',
@@ -53,7 +53,7 @@ export const PAGE_ROUTES = {
     label: 'Study Guides',
     eyebrow: 'Study Guides',
     heading: '10 Learnito AI Study Guides',
-    title: '10 Study Guides for Students | Learnito AI',
+    title: 'Learnito Study Guides for Students | Learnito AI',
     description:
       'Browse all 10 Learnito AI study guides for turning lecture notes into summaries, active recall quizzes, focus sessions, and offline revision.'
   },
@@ -63,27 +63,27 @@ export const PAGE_ROUTES = {
     label: 'How to Use',
     eyebrow: 'How to use',
     heading: 'How to use Learnito AI',
-    title: 'How to Use Learnito AI',
+    title: 'How to Use Learnito AI Study Notes Generator',
     description:
-      'Learn how to paste notes, generate summaries, practice quiz questions, and save study notes offline in Learnito AI.'
+      'Learn how to paste lecture notes, generate Learnito study notes, practice quiz questions, and save notes offline in Learnito AI.'
   },
   aiStudyNotes: {
     view: 'aiStudyNotes',
     path: '/ai-study-notes-generator',
     label: 'AI Study Notes Generator',
-    eyebrow: 'Study tool guide',
-    heading: 'AI Study Notes Generator',
-    title: 'AI Study Notes Generator | Learnito',
+    eyebrow: 'Learnito Study Tool',
+    heading: 'Learnito Study Notes Generator',
+    title: 'Learnito Study Notes Generator — Free AI Notes | Learnito AI',
     description:
-      'Use Learnito AI to convert study material into exact bullet notes, important concepts, and practice questions.'
+      'Use the Learnito AI study notes generator to convert lecture notes and textbook chapters into exact bullet summaries, key concepts, and practice quizzes.'
   },
   notesSummarizer: {
     view: 'notesSummarizer',
     path: '/notes-summarizer-for-students',
     label: 'Notes Summarizer',
-    eyebrow: 'Study tool guide',
+    eyebrow: 'Learnito Study Tool',
     heading: 'Notes Summarizer for Students',
-    title: 'Notes Summarizer for Students | Learnito',
+    title: 'Learnito Study Notes Summarizer for Students | Learnito AI',
     description:
       'Summarize lecture notes and textbook content into short exact bullet points for faster revision with Learnito AI.'
   },
@@ -91,9 +91,9 @@ export const PAGE_ROUTES = {
     view: 'practiceQuiz',
     path: '/practice-quiz-generator',
     label: 'Practice Quiz Generator',
-    eyebrow: 'Study tool guide',
+    eyebrow: 'Learnito Study Tool',
     heading: 'Practice Quiz Generator',
-    title: 'Practice Quiz Generator for Students | Learnito',
+    title: 'Learnito Study Practice Quiz Generator | Learnito AI',
     description:
       'Generate practice quiz questions with short, simple answers from your study material using Learnito AI.'
   },
@@ -103,9 +103,9 @@ export const PAGE_ROUTES = {
     label: 'Premium Access',
     eyebrow: 'Premium',
     heading: 'Learnito AI Premium',
-    title: 'Learnito AI Premium Access',
+    title: 'Learnito AI Premium Access — Unlimited Study Notes',
     description:
-      'Learnito AI premium gives unlimited note generation for 28 days after admin activation by device ID.'
+      'Learnito AI Premium unlocks unlimited study notes generation and Learnito AI Chat for 28 days on the device from which you complete payment.'
   },
   blog: {
     view: 'blog',
@@ -113,9 +113,9 @@ export const PAGE_ROUTES = {
     label: 'Study Tips & Blog',
     eyebrow: 'Blog & Study Guides',
     heading: 'Learnito AI Blog',
-    title: 'Learnito AI Blog for Students',
+    title: 'Learnito Study Tips & AI Notes Blog | Learnito AI',
     description:
-      'Study tips and dedicated guides for AI study notes, practice quiz generation, and notes summarizing for students.'
+      'Learnito study tips and dedicated guides for AI study notes, practice quiz generation, and notes summarizing for students.'
   },
   about: {
     view: 'about',
@@ -123,9 +123,9 @@ export const PAGE_ROUTES = {
     label: 'About',
     eyebrow: 'About Learnito',
     heading: 'About Learnito AI',
-    title: 'About Learnito AI',
+    title: 'About Learnito AI — Learnito Study Notes App',
     description:
-      'Learn about Learnito AI, founded by Mukilan Muthuvalathan to help students create smarter notes, summaries, and quizzes.'
+      'Learn about Learnito AI, the student study notes generator founded by Mukilan Muthuvalathan to help students create smarter notes, summaries, and quizzes.'
   },
   privacyPolicy: {
     view: 'privacyPolicy',

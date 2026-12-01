@@ -24,9 +24,9 @@ export default function AiStudyNotesPage({ onNavigate }) {
   return (
     <PageLayout
       view="aiStudyNotes"
-      eyebrow="Study tool guide"
-      title="AI Study Notes Generator"
-      intro="Learnito AI helps students convert long study material into clear notes for faster revision."
+      eyebrow="Learnito Study Tool"
+      title="Learnito Study Notes Generator"
+      intro="Learnito AI helps students convert long lecture notes and textbook chapters into clear Learnito study notes, key concepts, and practice quizzes for faster revision."
       onNavigate={onNavigate}
     >
       <div className="info-grid">

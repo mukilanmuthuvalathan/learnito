@@ -110,3 +110,41 @@ test('Learnito AI Chat is located second in primary navigation right next to Stu
     assert.ok(!/gemini/i.test(combined), `route ${route.view} must not mention Gemini`);
   }
 });
+
+test('homepage SEO metadata, JSON-LD, robots.txt, and sitemap.xml target Learnito AI brand searches', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const rootDir = path.resolve(import.meta.dirname, '..');
+
+  const appRoute = PAGE_ROUTES.app;
+  assert.ok(appRoute.title.startsWith('Learnito AI'), 'homepage title should lead with Learnito AI');
+  assert.ok(/study notes generator/i.test(appRoute.title), 'homepage title should include Study Notes Generator');
+  assert.ok(appRoute.title.length >= 30 && appRoute.title.length <= 60, `homepage title length (${appRoute.title.length}) should stay within 30-60 chars`);
+  assert.ok(appRoute.description.length >= 120 && appRoute.description.length <= 160, `homepage description length (${appRoute.description.length}) should stay within 120-160 chars`);
+  assert.ok(/learnito study notes generator/i.test(appRoute.description));
+
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  assert.ok(indexHtml.includes('<meta property="og:site_name" content="Learnito AI" />'));
+  assert.ok(indexHtml.includes(`<title>${appRoute.title}</title>`));
+
+  const ldMatch = indexHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(ldMatch, 'index.html must include JSON-LD structured data');
+  const ldJson = JSON.parse(ldMatch[1]);
+  const graphTypes = ldJson['@graph'].map((node) => node['@type']);
+  assert.ok(graphTypes.includes('Organization'));
+  assert.ok(graphTypes.includes('WebSite'));
+  assert.ok(graphTypes.includes('WebApplication'));
+  assert.ok(graphTypes.includes('FAQPage'));
+
+  const robotsTxt = fs.readFileSync(path.join(rootDir, 'public/robots.txt'), 'utf8');
+  assert.ok(robotsTxt.includes('Disallow: /admin'));
+  assert.ok(robotsTxt.includes('Sitemap: https://learnitoai.vercel.app/sitemap.xml'));
+
+  const sitemapXml = fs.readFileSync(path.join(rootDir, 'public/sitemap.xml'), 'utf8');
+  assert.ok(!sitemapXml.includes('/admin'), 'sitemap.xml must exclude private /admin route');
+  assert.ok(sitemapXml.includes('<loc>https://learnitoai.vercel.app/</loc>'));
+  for (const view of ALL_PUBLIC_PAGE_VIEWS) {
+    const canonical = getCanonicalUrl(view);
+    assert.ok(sitemapXml.includes(`<loc>${canonical}</loc>`), `sitemap.xml missing ${canonical}`);
+  }
+});
