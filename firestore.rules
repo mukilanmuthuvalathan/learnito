@@ -9,6 +9,12 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'mukilanmuthuvalathan01@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -25,7 +31,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isValidUserProfile(data) {
+    function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'uid',
           'email',
@@ -58,7 +64,7 @@ service cloud.firestore {
         && data.uid.size() >= 1
         && data.uid.size() <= 128
         && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.uid == request.auth.uid
+        && data.uid == userId
         && data.email is string
         && data.email.size() >= 3
         && data.email.size() <= 254
@@ -88,44 +94,62 @@ service cloud.firestore {
     }
 
     function preservesSingleDeviceLock() {
-      return !('premiumActive' in existing())
-        || !existing().premiumActive
-        || !incoming().premiumActive
-        || incoming().activeDeviceId == existing().activeDeviceId;
+      return incoming().activeDeviceId != 'unbound'
+        && (
+          !('premiumActive' in existing())
+          || !existing().premiumActive
+          || !incoming().premiumActive
+          || existing().activeDeviceId == 'unbound'
+          || incoming().activeDeviceId == existing().activeDeviceId
+        );
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
 
-      allow create: if isOwner(userId)
+      allow create: if isSignedIn()
         && isValidId(userId)
-        && isValidUserProfile(incoming())
-        && incoming().uid == userId
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().activeDeviceId != 'unbound'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isOwner(userId)
+      allow update: if isSignedIn()
         && isValidId(userId)
-        && isValidUserProfile(incoming())
+        && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && preservesSingleDeviceLock()
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'photoURL',
-          'provider',
-          'premiumActive',
-          'premiumExpiresAt',
-          'activeDeviceId',
-          'paymentMethod',
-          'paymentId',
-          'updatedAt'
-        ]);
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'premiumActive',
+              'premiumExpiresAt',
+              'activeDeviceId',
+              'paymentMethod',
+              'paymentId',
+              'updatedAt'
+            ]))
+          || (isOwner(userId)
+            && preservesSingleDeviceLock()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'provider',
+              'premiumActive',
+              'premiumExpiresAt',
+              'activeDeviceId',
+              'paymentMethod',
+              'paymentId',
+              'updatedAt'
+            ]))
+        );
 
-      allow delete: if isOwner(userId) && isValidId(userId);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
   }
 }

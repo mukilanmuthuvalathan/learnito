@@ -583,7 +583,11 @@ function App() {
           </main>
         }
       >
-        <AdminPanel onBack={() => navigate('app')} onUsageChange={setUsage} />
+        <AdminPanel
+          onBack={() => navigate('app')}
+          onNavigate={navigate}
+          onUsageChange={setUsage}
+        />
       </Suspense>
     );
   }

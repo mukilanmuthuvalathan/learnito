@@ -80,12 +80,15 @@ test('validateSignUpFields and validateSignInFields reject invalid or short cred
   assert.equal(validateSignInFields({ email: 'test@gmail.com', password: '123456' }).ok, true);
 });
 
-test('firestore.rules enforces all Eight Pillars, Dirty Dozen, and preservesSingleDeviceLock invariants', () => {
+test('firestore.rules enforces all Eight Pillars, verified admin RBAC, and preservesSingleDeviceLock invariants', () => {
   const rules = fs.readFileSync('firestore.rules', 'utf8');
   assert.match(rules, /match \/\{document=\*\*\} \{\s*allow read, write: if false;/);
-  assert.match(rules, /allow list: if false;/);
-  assert.match(rules, /isValidUserProfile\(incoming\(\)\)/);
+  assert.match(rules, /request\.auth\.token\.email_verified == true/);
+  assert.match(rules, /request\.auth\.token\.email == 'mukilanmuthuvalathan01@gmail\.com'/);
+  assert.match(rules, /allow list: if isAdmin\(\);/);
+  assert.match(rules, /isValidUserProfile\(incoming\(\), userId\)/);
   assert.match(rules, /preservesSingleDeviceLock\(\)/);
+  assert.match(rules, /incoming\(\)\.activeDeviceId != 'unbound'/);
   assert.match(rules, /incoming\(\)\.activeDeviceId == existing\(\)\.activeDeviceId/);
   assert.match(rules, /incoming\(\)\.createdAt == request\.time/);
   assert.match(rules, /incoming\(\)\.updatedAt == request\.time/);

@@ -118,9 +118,27 @@ export function AuthProvider({ children }) {
     if (!firebaseUser?.uid) return undefined;
     try {
       const unsubscribeProfile = subscribeToUserProfile(firebaseUser.uid, (profile) => {
-        if (profile) {
-          syncCloudEmailSubscription(profile);
+        if (!profile) return;
+        const expiresMs = profile.premiumExpiresAt ? Date.parse(String(profile.premiumExpiresAt)) : 0;
+        const isStillValid = Boolean(profile.premiumActive) && (!expiresMs || expiresMs > Date.now());
+        if (isStillValid && String(profile.activeDeviceId || '').trim() === 'unbound') {
+          const currentDeviceId = getOrCreateDeviceId();
+          activateUserPremiumInFirestore({
+            uid: firebaseUser.uid,
+            email: String(profile.email || firebaseUser.email || ''),
+            displayName: String(profile.displayName || firebaseUser.displayName || ''),
+            photoURL: String(profile.photoURL || firebaseUser.photoURL || ''),
+            provider: profile.provider === 'password' ? 'password' : 'google.com',
+            deviceId: currentDeviceId,
+            paymentMethod: profile.paymentMethod === 'whatsapp' ? 'whatsapp' : 'razorpay',
+            paymentId: String(profile.paymentId || ''),
+            expiresAtIso:
+              String(profile.premiumExpiresAt || '') ||
+              new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString()
+          }).catch(() => {});
+          return;
         }
+        syncCloudEmailSubscription(profile);
       });
       return () => unsubscribeProfile();
     } catch {

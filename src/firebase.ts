@@ -1,15 +1,25 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
+  collection,
   doc,
   getDoc,
   getDocFromServer,
   getFirestore,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+
+export const ADMIN_EMAIL = 'mukilanmuthuvalathan01@gmail.com';
+
+export function isAdminEmail(email?: string | null): boolean {
+  return String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
+}
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -304,6 +314,7 @@ export async function activateUserPremiumInFirestore(params: {
     if (
       isCurrentlyActive &&
       existingData.activeDeviceId &&
+      existingData.activeDeviceId !== 'unbound' &&
       existingData.activeDeviceId !== sanitizedDeviceId
     ) {
       return {
@@ -389,6 +400,179 @@ export function subscribeToUserProfile(
       handleFirestoreError(error, OperationType.GET, userPath);
     }
   );
+}
+
+export interface AdminUserRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL: string;
+  provider: 'google.com' | 'password';
+  premiumActive: boolean;
+  premiumExpiresAt: string;
+  activeDeviceId: string;
+  paymentMethod: PaymentMethodType;
+  paymentId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export function subscribeToAllUsersForAdmin(
+  onUsers: (users: AdminUserRecord[]) => void,
+  onError?: (err: Error) => void
+) {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
+    onUsers([]);
+    return () => {};
+  }
+
+  const usersQuery = query(collection(db, 'users'), orderBy('updatedAt', 'desc'), limit(200));
+
+  return onSnapshot(
+    usersQuery,
+    (snapshot) => {
+      const list: AdminUserRecord[] = snapshot.docs.map((item) => {
+        const data = item.data();
+        return {
+          uid: String(data.uid || item.id),
+          email: String(data.email || ''),
+          displayName: String(data.displayName || 'Student'),
+          photoURL: String(data.photoURL || ''),
+          provider: data.provider === 'password' ? 'password' : 'google.com',
+          premiumActive: Boolean(data.premiumActive),
+          premiumExpiresAt: String(data.premiumExpiresAt || ''),
+          activeDeviceId: String(data.activeDeviceId || ''),
+          paymentMethod:
+            data.paymentMethod === 'razorpay' || data.paymentMethod === 'whatsapp'
+              ? data.paymentMethod
+              : 'none',
+          paymentId: String(data.paymentId || ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt
+        };
+      });
+      onUsers(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'users');
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+
+const ADMIN_PREMIUM_DURATION_MS = 28 * 24 * 60 * 60 * 1000;
+
+export async function adminUpdateUserSubscription(
+  targetUser: AdminUserRecord,
+  action: 'grant_28d' | 'extend_28d' | 'reset_device' | 'bind_device' | 'revoke',
+  customDeviceId = ''
+): Promise<{ ok: boolean; error?: string }> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
+    return {
+      ok: false,
+      error: `Please sign in with the verified Admin Gmail (${ADMIN_EMAIL}) to manage cloud user subscriptions.`
+    };
+  }
+
+  const userPath = `users/${targetUser.uid}`;
+  const userRef = doc(db, 'users', targetUser.uid);
+
+  let existingSnap;
+  try {
+    existingSnap = await getDoc(userRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
+
+  if (!existingSnap.exists()) {
+    return { ok: false, error: 'User profile was not found in Firestore.' };
+  }
+
+  const existingData = existingSnap.data();
+  const now = Date.now();
+  const existingExpMs = existingData.premiumExpiresAt ? Date.parse(String(existingData.premiumExpiresAt)) : 0;
+
+  let nextPremiumActive = Boolean(existingData.premiumActive);
+  let nextExpiresAt = String(existingData.premiumExpiresAt || '');
+  let nextDeviceId = sanitizeDeviceIdForRules(existingData.activeDeviceId);
+  let nextMethod: PaymentMethodType =
+    existingData.paymentMethod === 'razorpay' || existingData.paymentMethod === 'whatsapp'
+      ? existingData.paymentMethod
+      : 'none';
+  let nextPaymentId = String(existingData.paymentId || '');
+
+  if (action === 'grant_28d' || action === 'extend_28d') {
+    const baseMs = action === 'extend_28d' && existingExpMs > now ? existingExpMs : now;
+    nextPremiumActive = true;
+    nextExpiresAt = new Date(baseMs + ADMIN_PREMIUM_DURATION_MS).toISOString();
+    nextDeviceId = nextDeviceId || 'unbound';
+    if (nextMethod === 'none') {
+      nextMethod = 'razorpay';
+    }
+    if (!nextPaymentId) {
+      nextPaymentId = `admin_${now.toString(36)}`;
+    }
+  } else if (action === 'reset_device') {
+    if (!nextPremiumActive) {
+      return { ok: false, error: 'This user does not have an active Premium subscription to reset.' };
+    }
+    nextDeviceId = 'unbound';
+  } else if (action === 'bind_device') {
+    const cleanTarget = sanitizeDeviceIdForRules(customDeviceId);
+    if (!cleanTarget) {
+      return { ok: false, error: 'Please enter a valid Device ID to bind.' };
+    }
+    nextPremiumActive = true;
+    nextExpiresAt =
+      existingExpMs > now ? String(existingData.premiumExpiresAt) : new Date(now + ADMIN_PREMIUM_DURATION_MS).toISOString();
+    nextDeviceId = cleanTarget;
+    if (nextMethod === 'none') {
+      nextMethod = 'razorpay';
+    }
+    if (!nextPaymentId) {
+      nextPaymentId = `admin_${now.toString(36)}`;
+    }
+  } else if (action === 'revoke') {
+    nextPremiumActive = false;
+    nextExpiresAt = '';
+    nextDeviceId = '';
+    nextMethod = 'none';
+    nextPaymentId = '';
+  }
+
+  const sanitized = sanitizeUserProfilePayload({
+    uid: existingData.uid,
+    email: existingData.email,
+    displayName: existingData.displayName,
+    photoURL: existingData.photoURL,
+    providerId: existingData.provider,
+    premiumActive: nextPremiumActive,
+    premiumExpiresAt: nextExpiresAt,
+    activeDeviceId: nextDeviceId,
+    paymentMethod: nextMethod,
+    paymentId: nextPaymentId
+  });
+
+  try {
+    await setDoc(userRef, {
+      ...sanitized,
+      uid: existingData.uid,
+      email: existingData.email,
+      displayName: existingData.displayName,
+      photoURL: existingData.photoURL,
+      provider: existingData.provider,
+      createdAt: existingData.createdAt,
+      updatedAt: serverTimestamp()
+    });
+    return { ok: true };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
 }
 
 let connectionTested = false;

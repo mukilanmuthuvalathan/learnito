@@ -345,9 +345,19 @@ export function syncCloudEmailSubscription(profile) {
   const active =
     Boolean(profile.premiumActive) &&
     Boolean(profile.activeDeviceId) &&
+    String(profile.activeDeviceId).trim() !== 'unbound' &&
     (!expiresMs || expiresMs > Date.now());
 
   if (!active) {
+    const filtered = subs.filter((item) => normalizeEmail(item.email) !== normalizedEmail);
+    if (filtered.length !== subs.length) {
+      saveEmailSubscriptions(filtered);
+    }
+    const localPremium = readPremium();
+    if (normalizeEmail(localPremium?.ownerEmail) === normalizedEmail) {
+      localStorage.removeItem(PREMIUM_KEY);
+    }
+    notifyPremiumUpdated();
     return null;
   }
 
