@@ -4,6 +4,15 @@
   "framework": "vite",
   "headers": [
     {
+      "source": "/(sw\\.js|sw-refresh\\.js|registerSW\\.js|workbox-.*\\.js)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {

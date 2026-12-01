@@ -205,13 +205,17 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,ico}'],
+        navigateFallback: null,
+        importScripts: ['sw-refresh.js'],
+        globPatterns: ['**/*.{js,css,svg,png,jpg,jpeg,ico}'],
+        globIgnores: ['**/assets/aistudio/**', 'sw-refresh.js'],
         runtimeCaching: [
           {
-            urlPattern: ({ request }) => request.destination === 'document',
+            urlPattern: ({ request }) => request.mode === 'navigate' || request.destination === 'document',
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'study-notes-pages'
+              cacheName: 'study-notes-pages-v2',
+              networkTimeoutSeconds: 3
             }
           }
         ]

@@ -79,6 +79,16 @@ const PAGE_COMPONENTS = {
 const ASSET_BASE = import.meta.env.BASE_URL;
 const GA_MEASUREMENT_ID = 'G-5V26Y64H1J';
 
+let learnitoSwRefreshing = false;
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || learnitoSwRefreshing) return;
+    learnitoSwRefreshing = true;
+    window.location.reload();
+  });
+}
+
 const updateServiceWorker = registerSW({
   immediate: true,
   onNeedRefresh() {
@@ -87,8 +97,16 @@ const updateServiceWorker = registerSW({
   onRegisteredSW(_, registration) {
     if (!registration) return;
 
+    registration.update().catch(() => {});
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        registration.update().catch(() => {});
+      }
+    });
+
     window.setInterval(() => {
-      registration.update();
+      registration.update().catch(() => {});
     }, 60 * 60 * 1000);
   }
 });
