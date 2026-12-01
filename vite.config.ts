@@ -206,6 +206,7 @@ export default defineConfig({
         skipWaiting: true,
         cleanupOutdatedCaches: true,
         navigateFallback: null,
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         importScripts: ['sw-refresh.js'],
         globPatterns: ['**/*.{js,css,svg,png,jpg,jpeg,ico}'],
         globIgnores: ['**/assets/aistudio/**', 'sw-refresh.js'],

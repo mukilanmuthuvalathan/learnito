@@ -57,16 +57,15 @@ function writeLocalSession(session) {
 
 function mapFirebaseAuthError(error) {
   const code = String(error?.code || '');
-  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
   if (code === 'auth/unauthorized-domain') {
-    return `Google login is blocked on "${host}" until "${host}" is added under Firebase Console → Authentication → Settings → Authorized domains.`;
+    return 'Google sign-in is not yet enabled on this domain. Please continue with Email & Password below.';
   }
   if (
     code === 'auth/operation-not-allowed' ||
     code === 'auth/configuration-not-found' ||
     code === 'auth/admin-restricted-operation'
   ) {
-    return 'Please sign in with your Google account to continue.';
+    return 'No account found for this email yet. Switch to Sign Up to create your Learnito account.';
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Google sign-in popup was closed before completing login.';
@@ -390,12 +389,12 @@ export function AuthProvider({ children }) {
     if (!currentUser?.email) {
       openAuthModal(
         'signin',
-        'Please sign in with your Google account before paying with Razorpay so your Premium access is linked to your account.'
+        'Please sign in with Google or Email & Password before paying with Razorpay so your Premium access is linked to your account.'
       );
       return {
         ok: false,
         requiresAuth: true,
-        error: 'Please sign in with your Google account before activating Razorpay Premium.'
+        error: 'Please sign in with Google or Email & Password before activating Razorpay Premium.'
       };
     }
 
