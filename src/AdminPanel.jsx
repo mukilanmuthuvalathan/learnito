@@ -101,7 +101,14 @@ async function copyText(text) {
 }
 
 export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
-  const { user: authUser, signInWithGmail, logoutUser, mapFirebaseAuthError } = useAuth();
+  const {
+    user: authUser,
+    googleAuthAvailable,
+    recheckGoogleAuthDomain,
+    signInWithGmail,
+    logoutUser,
+    mapFirebaseAuthError
+  } = useAuth();
 
   const isVerifiedAdminGmail = Boolean(
     auth.currentUser &&
@@ -136,10 +143,12 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [needsDomainAllowlist, setNeedsDomainAllowlist] = useState(false);
+  const [recheckingDomain, setRecheckingDomain] = useState(false);
 
   const authorized = passwordAuthorized || isVerifiedAdminGmail;
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'learnitoai.vercel.app';
   const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
+  const showDomainSetupGuide = needsDomainAllowlist || !googleAuthAvailable;
 
   useEffect(() => {
     if (!authorized || !isVerifiedAdminGmail) {
@@ -218,6 +227,26 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
     sessionStorage.setItem(ADMIN_SESSION_KEY, password);
     setPasswordAuthorized(true);
     refreshLocalSnapshot();
+  }
+
+  async function handleRecheckDomain() {
+    setRecheckingDomain(true);
+    setError('');
+    setMessage('');
+    try {
+      const status = await recheckGoogleAuthDomain();
+      if (status.authorized) {
+        setNeedsDomainAllowlist(false);
+        setMessage(`"${currentHost}" is now authorized in Firebase! You can sign in with Admin Gmail.`);
+      } else {
+        setNeedsDomainAllowlist(true);
+        setMessage(
+          `"${currentHost}" is not listed under Firebase Authorized domains yet. Add it in Firebase Console, then click Re-check Domain.`
+        );
+      }
+    } finally {
+      setRecheckingDomain(false);
+    }
   }
 
   async function handleAdminGmailSignIn() {
@@ -396,19 +425,23 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
             single-device locks, and activation links.
           </p>
 
-          <button
-            type="button"
-            className="admin-gmail-button"
-            onClick={handleAdminGmailSignIn}
-            disabled={gmailSigningIn}
-          >
-            <UserCheck size={18} />
-            {gmailSigningIn ? 'Connecting Admin Gmail...' : 'Sign in with Admin Gmail'}
-          </button>
+          {googleAuthAvailable && (
+            <>
+              <button
+                type="button"
+                className="admin-gmail-button"
+                onClick={handleAdminGmailSignIn}
+                disabled={gmailSigningIn}
+              >
+                <UserCheck size={18} />
+                {gmailSigningIn ? 'Connecting Admin Gmail...' : 'Sign in with Admin Gmail'}
+              </button>
 
-          <div className="admin-login-divider" role="separator">
-            <span>or use admin password</span>
-          </div>
+              <div className="admin-login-divider" role="separator">
+                <span>or use admin password</span>
+              </div>
+            </>
+          )}
 
           <form onSubmit={handlePasswordLogin} className="admin-login-form">
             <label className="field-label" htmlFor="admin-password">
@@ -429,43 +462,51 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
           </form>
 
           {error && (
-            <div className="admin-alert-stack">
-              <p className="limit-alert" role="alert">
-                {error}
-              </p>
-              {needsDomainAllowlist && (
-                <div className="admin-domain-fix-box">
-                  <span>
-                    Add <code className="admin-mono-inline">{currentHost}</code> to Firebase Authorized
-                    domains:
-                  </span>
-                  <div className="admin-row-actions">
-                    <button
-                      type="button"
-                      className="admin-row-btn"
-                      onClick={() => handleCopyValue('domain-host', currentHost)}
-                    >
-                      {copiedId === 'domain-host' ? <Check size={14} /> : <Copy size={14} />}
-                      {copiedId === 'domain-host' ? 'Copied domain' : `Copy ${currentHost}`}
-                    </button>
-                    <a
-                      href={firebaseAuthSettingsUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="admin-row-btn primary"
-                    >
-                      <ExternalLink size={14} />
-                      Open Firebase Settings
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
+            <p className="limit-alert" role="alert">
+              {error}
+            </p>
           )}
           {message && (
             <p className="premium-message" role="status" aria-live="polite">
               {message}
             </p>
+          )}
+
+          {showDomainSetupGuide && (
+            <div className="admin-domain-fix-box">
+              <span>
+                To enable Gmail sign-in on <code className="admin-mono-inline">{currentHost}</code>,
+                add it under Firebase Console → Authentication → Settings → Authorized domains:
+              </span>
+              <div className="admin-row-actions">
+                <button
+                  type="button"
+                  className="admin-row-btn"
+                  onClick={() => handleCopyValue('domain-host', currentHost)}
+                >
+                  {copiedId === 'domain-host' ? <Check size={14} /> : <Copy size={14} />}
+                  {copiedId === 'domain-host' ? 'Copied domain' : `Copy ${currentHost}`}
+                </button>
+                <a
+                  href={firebaseAuthSettingsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="admin-row-btn primary"
+                >
+                  <ExternalLink size={14} />
+                  Open Firebase Settings
+                </a>
+                <button
+                  type="button"
+                  className="admin-row-btn"
+                  onClick={handleRecheckDomain}
+                  disabled={recheckingDomain}
+                >
+                  <RefreshCw size={14} />
+                  {recheckingDomain ? 'Checking...' : 'Re-check Domain'}
+                </button>
+              </div>
+            </div>
           )}
 
           <button className="admin-ghost-link" type="button" onClick={onBack}>
@@ -601,22 +642,68 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
             {!isVerifiedAdminGmail ? (
               <div className="admin-cloud-connect">
                 <div>
-                  <h2>Connect Admin Gmail for live user management</h2>
+                  <h2>
+                    {googleAuthAvailable
+                      ? 'Connect Admin Gmail for live user management'
+                      : `Authorize ${currentHost} in Firebase to connect Admin Gmail`}
+                  </h2>
                   <p className="muted">
-                    Sign in with <strong>{ADMIN_EMAIL}</strong> to view registered Learnito AI
-                    accounts, verify Razorpay payments, grant or extend 28-day Premium, and reset
-                    single-device locks in real time.
+                    {googleAuthAvailable ? (
+                      <>
+                        Sign in with <strong>{ADMIN_EMAIL}</strong> to view registered Learnito AI
+                        accounts, verify Razorpay payments, grant or extend 28-day Premium, and
+                        reset single-device locks in real time.
+                      </>
+                    ) : (
+                      <>
+                        Add <code className="admin-mono-inline">{currentHost}</code> under Firebase
+                        Console → Authentication → Settings → Authorized domains, then click{' '}
+                        <strong>Re-check Domain</strong> to unlock live cloud accounts with{' '}
+                        <strong>{ADMIN_EMAIL}</strong>.
+                      </>
+                    )}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="admin-primary-btn"
-                  onClick={handleAdminGmailSignIn}
-                  disabled={gmailSigningIn}
-                >
-                  <UserCheck size={17} />
-                  {gmailSigningIn ? 'Connecting...' : 'Connect Admin Gmail'}
-                </button>
+                {googleAuthAvailable ? (
+                  <button
+                    type="button"
+                    className="admin-primary-btn"
+                    onClick={handleAdminGmailSignIn}
+                    disabled={gmailSigningIn}
+                  >
+                    <UserCheck size={17} />
+                    {gmailSigningIn ? 'Connecting...' : 'Connect Admin Gmail'}
+                  </button>
+                ) : (
+                  <div className="admin-row-actions">
+                    <button
+                      type="button"
+                      className="admin-row-btn"
+                      onClick={() => handleCopyValue('domain-host-panel', currentHost)}
+                    >
+                      {copiedId === 'domain-host-panel' ? <Check size={14} /> : <Copy size={14} />}
+                      {copiedId === 'domain-host-panel' ? 'Copied domain' : `Copy ${currentHost}`}
+                    </button>
+                    <a
+                      href={firebaseAuthSettingsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="admin-row-btn primary"
+                    >
+                      <ExternalLink size={14} />
+                      Open Firebase Settings
+                    </a>
+                    <button
+                      type="button"
+                      className="admin-row-btn"
+                      onClick={handleRecheckDomain}
+                      disabled={recheckingDomain}
+                    >
+                      <RefreshCw size={14} />
+                      {recheckingDomain ? 'Checking...' : 'Re-check Domain'}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <>

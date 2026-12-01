@@ -448,6 +448,7 @@ export function AuthModal() {
   const {
     modalOpen,
     modalMode,
+    googleAuthAvailable,
     setModalMode,
     closeAuthModal,
     signInWithGmail,
@@ -562,19 +563,23 @@ export function AuthModal() {
           </button>
         </div>
 
-        <button
-          type="button"
-          className="auth-gmail-button"
-          onClick={handleGmailClick}
-          disabled={busy}
-        >
-          {busy ? <Loader2 size={18} className="spin" /> : <GmailIcon />}
-          <span>{isSignUp ? 'Sign up with Gmail' : 'Continue with Gmail'}</span>
-        </button>
+        {googleAuthAvailable && (
+          <>
+            <button
+              type="button"
+              className="auth-gmail-button"
+              onClick={handleGmailClick}
+              disabled={busy}
+            >
+              {busy ? <Loader2 size={18} className="spin" /> : <GmailIcon />}
+              <span>{isSignUp ? 'Sign up with Gmail' : 'Continue with Gmail'}</span>
+            </button>
 
-        <div className="auth-divider">
-          <span>or {isSignUp ? 'sign up with Gmail / email' : 'sign in with Gmail / email'}</span>
-        </div>
+            <div className="auth-divider">
+              <span>or {isSignUp ? 'sign up with Gmail / email' : 'sign in with Gmail / email'}</span>
+            </div>
+          </>
+        )}
 
         <form className="auth-form" onSubmit={handleFormSubmit} noValidate>
           {isSignUp && (

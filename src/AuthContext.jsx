@@ -10,6 +10,7 @@ import {
 import {
   activateUserPremiumInFirestore,
   auth,
+  checkGoogleAuthDomainStatus,
   googleProvider,
   subscribeToUserProfile,
   syncAuthenticatedUserProfile,
@@ -58,7 +59,14 @@ function mapFirebaseAuthError(error) {
   const code = String(error?.code || '');
   const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
   if (code === 'auth/unauthorized-domain') {
-    return `Gmail sign-in is not yet authorized on "${host}". Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or sign in using Email & Password.`;
+    return `Google sign-in is not yet enabled on "${host}". Please sign in with your Email & Password below.`;
+  }
+  if (
+    code === 'auth/operation-not-allowed' ||
+    code === 'auth/configuration-not-found' ||
+    code === 'auth/admin-restricted-operation'
+  ) {
+    return 'No account found for this email yet. Switch to Sign Up to create your Learnito account.';
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Gmail sign-in popup was closed before completing login.';
@@ -95,6 +103,37 @@ export function AuthProvider({ children }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState('signin'); // 'signin' | 'signup'
   const [authNotice, setAuthNotice] = useState('');
+  const [googleAuthDomainState, setGoogleAuthDomainState] = useState({
+    authorized: true,
+    checked: false,
+    hostname: typeof window !== 'undefined' ? window.location.hostname : ''
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    checkGoogleAuthDomainStatus(false).then((status) => {
+      if (!cancelled) {
+        setGoogleAuthDomainState({
+          authorized: status.authorized,
+          checked: status.checked,
+          hostname: status.hostname
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function recheckGoogleAuthDomain() {
+    const status = await checkGoogleAuthDomainStatus(true);
+    setGoogleAuthDomainState({
+      authorized: status.authorized,
+      checked: status.checked,
+      hostname: status.hostname
+    });
+    return status;
+  }
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
@@ -168,7 +207,19 @@ export function AuthProvider({ children }) {
   }
 
   async function signInWithGmail() {
-    const cred = await signInWithPopup(auth, googleProvider);
+    let cred;
+    try {
+      cred = await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      if (String(err?.code || '') === 'auth/unauthorized-domain') {
+        setGoogleAuthDomainState((prev) => ({
+          ...prev,
+          authorized: false,
+          checked: true
+        }));
+      }
+      throw err;
+    }
     if (cred.user) {
       writeLocalSession(null);
       setLocalUser(null);
@@ -317,6 +368,10 @@ export function AuthProvider({ children }) {
         setAuthNotice('');
         return;
       }
+      const existingEmailAccount = accounts.find((acc) => acc.email === normalizedEmail);
+      if (existingEmailAccount) {
+        throw new Error('Incorrect password for this account. Please try again.');
+      }
       throw new Error(mapFirebaseAuthError(err));
     }
   }
@@ -384,6 +439,9 @@ export function AuthProvider({ children }) {
       modalOpen,
       modalMode,
       authNotice,
+      googleAuthAvailable: googleAuthDomainState.authorized,
+      googleAuthChecked: googleAuthDomainState.checked,
+      recheckGoogleAuthDomain,
       setModalMode,
       openAuthModal,
       closeAuthModal,
@@ -394,7 +452,7 @@ export function AuthProvider({ children }) {
       activateRazorpayForCurrentUser,
       mapFirebaseAuthError
     }),
-    [currentUser, authReady, modalOpen, modalMode, authNotice]
+    [currentUser, authReady, modalOpen, modalMode, authNotice, googleAuthDomainState]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

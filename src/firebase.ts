@@ -21,6 +21,86 @@ export function isAdminEmail(email?: string | null): boolean {
   return String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
 }
 
+export function isHostnameAuthorizedInList(
+  hostname: string | null | undefined,
+  authorizedDomains: readonly string[] | null | undefined
+): boolean {
+  const normalizedHost = String(hostname || '')
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, '');
+  if (!normalizedHost || !Array.isArray(authorizedDomains) || authorizedDomains.length === 0) {
+    return false;
+  }
+
+  return authorizedDomains.some((rawDomain) => {
+    const domain = String(rawDomain || '')
+      .trim()
+      .toLowerCase()
+      .replace(/:\d+$/, '');
+    if (!domain) return false;
+    return normalizedHost === domain || normalizedHost.endsWith(`.${domain}`);
+  });
+}
+
+export interface GoogleAuthDomainStatus {
+  authorized: boolean;
+  hostname: string;
+  authorizedDomains: string[];
+  checked: boolean;
+}
+
+let cachedDomainStatus: GoogleAuthDomainStatus | null = null;
+let inflightDomainCheck: Promise<GoogleAuthDomainStatus> | null = null;
+
+export async function checkGoogleAuthDomainStatus(
+  forceRefresh = false
+): Promise<GoogleAuthDomainStatus> {
+  if (typeof window === 'undefined') {
+    return { authorized: true, hostname: '', authorizedDomains: [], checked: false };
+  }
+
+  const hostname = window.location.hostname || '';
+  if (!forceRefresh && cachedDomainStatus && cachedDomainStatus.hostname === hostname) {
+    return cachedDomainStatus;
+  }
+
+  if (!forceRefresh && inflightDomainCheck) {
+    return inflightDomainCheck;
+  }
+
+  const runCheck = async (): Promise<GoogleAuthDomainStatus> => {
+    try {
+      const url = `https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=${encodeURIComponent(
+        firebaseConfig.apiKey
+      )}`;
+      const response = await fetch(url, { method: 'GET', cache: 'no-store' });
+      if (!response.ok) {
+        return { authorized: true, hostname, authorizedDomains: [], checked: false };
+      }
+      const data = (await response.json()) as { authorizedDomains?: unknown };
+      const domains = Array.isArray(data?.authorizedDomains)
+        ? data.authorizedDomains.map((d) => String(d || '').trim()).filter(Boolean)
+        : [];
+      const status: GoogleAuthDomainStatus = {
+        authorized: isHostnameAuthorizedInList(hostname, domains),
+        hostname,
+        authorizedDomains: domains,
+        checked: true
+      };
+      cachedDomainStatus = status;
+      return status;
+    } catch {
+      return { authorized: true, hostname, authorizedDomains: [], checked: false };
+    } finally {
+      inflightDomainCheck = null;
+    }
+  };
+
+  inflightDomainCheck = runCheck();
+  return inflightDomainCheck;
+}
+
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
