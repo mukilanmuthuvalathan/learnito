@@ -12,41 +12,39 @@ export default function ContactPage({ onNavigate }) {
       onNavigate={onNavigate}
       actions={null}
     >
-      <div className="info-grid">
-        <article className="info-card">
-          <h2>Email feedback &amp; support</h2>
-          <p>
-            For bug reports, feature suggestions, or general questions, send an email to{' '}
-            <strong>{SUPPORT_EMAIL}</strong>.
-          </p>
-          <div className="info-actions">
-            <a className="primary-info-link" href={SUPPORT_MAIL_LINK}>
-              Email Learnito support
-            </a>
-          </div>
-        </article>
+      <article className="info-card info-spotlight">
+        <h2>Email feedback &amp; support</h2>
+        <p>
+          For bug reports, feature suggestions, or general questions, send an email to{' '}
+          <strong>{SUPPORT_EMAIL}</strong>.
+        </p>
+        <div className="info-actions">
+          <a className="primary-info-link" href={SUPPORT_MAIL_LINK}>
+            Email Learnito support
+          </a>
+        </div>
+      </article>
 
-        <article className="info-card">
-          <h2>Premium activation support</h2>
-          <p>
-            Need unlimited note generation for 28 days? Copy your Device ID from the{' '}
-            <PageLink view="premium" onNavigate={onNavigate} className="study-section-link">
-              Premium page
-            </PageLink>{' '}
-            and message our official WhatsApp support.
-          </p>
-          <div className="info-actions">
-            <a
-              className="secondary-info-button"
-              href={WHATSAPP_PREMIUM_LINK}
-              target="_blank"
-              rel="noreferrer"
-            >
-              WhatsApp Premium support
-            </a>
-          </div>
-        </article>
-      </div>
+      <article className="info-card" hidden aria-hidden="true">
+        <h2>Premium activation support</h2>
+        <p>
+          Need unlimited note generation for 28 days? Copy your Device ID from the{' '}
+          <PageLink view="premium" onNavigate={onNavigate} className="study-section-link">
+            Premium page
+          </PageLink>{' '}
+          and message our official WhatsApp support.
+        </p>
+        <div className="info-actions">
+          <a
+            className="secondary-info-button"
+            href={WHATSAPP_PREMIUM_LINK}
+            target="_blank"
+            rel="noreferrer"
+          >
+            WhatsApp Premium support
+          </a>
+        </div>
+      </article>
 
       <section className="info-card info-spotlight">
         <h2>Thank you for contacting Learnito</h2>
