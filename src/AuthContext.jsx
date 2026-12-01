@@ -56,11 +56,21 @@ function writeLocalSession(session) {
 
 function mapFirebaseAuthError(error) {
   const code = String(error?.code || '');
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+  if (code === 'auth/unauthorized-domain') {
+    return `Gmail sign-in is not yet authorized on "${host}". Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or sign in using Email & Password.`;
+  }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Gmail sign-in popup was closed before completing login.';
   }
   if (code === 'auth/popup-blocked') {
     return 'Popup was blocked by your browser. Please allow popups for this site and try again.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error while connecting to authentication. Please check your internet connection and try again.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many sign-in attempts. Please wait a moment and try again.';
   }
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
     return 'Invalid email or password. Please check your credentials or sign up for a new account.';
@@ -169,7 +179,8 @@ export function AuthProvider({ children }) {
         displayName: cred.user.displayName,
         photoURL: cred.user.photoURL,
         providerData: cred.user.providerData,
-        providerOverride: 'google.com'
+        providerOverride: 'google.com',
+        currentDeviceId: getOrCreateDeviceId()
       }).catch(() => null);
       if (synced) {
         syncCloudEmailSubscription(synced);
@@ -199,7 +210,8 @@ export function AuthProvider({ children }) {
           displayName: trimmedName,
           photoURL: cred.user.photoURL || '',
           customDisplayName: trimmedName,
-          providerOverride: 'password'
+          providerOverride: 'password',
+          currentDeviceId: getOrCreateDeviceId()
         }).catch(() => null);
         if (synced) {
           syncCloudEmailSubscription(synced);
@@ -272,7 +284,8 @@ export function AuthProvider({ children }) {
           email: cred.user.email || normalizedEmail,
           displayName: cred.user.displayName,
           photoURL: cred.user.photoURL || '',
-          providerOverride: 'password'
+          providerOverride: 'password',
+          currentDeviceId: getOrCreateDeviceId()
         }).catch(() => null);
         if (synced) {
           syncCloudEmailSubscription(synced);

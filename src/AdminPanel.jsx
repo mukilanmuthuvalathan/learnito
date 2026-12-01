@@ -18,6 +18,7 @@ import {
 import { useAuth } from './AuthContext.jsx';
 import {
   ADMIN_EMAIL,
+  FIREBASE_PROJECT_ID,
   adminUpdateUserSubscription,
   auth,
   isAdminEmail,
@@ -134,8 +135,11 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   // Feedback alerts
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [needsDomainAllowlist, setNeedsDomainAllowlist] = useState(false);
 
   const authorized = passwordAuthorized || isVerifiedAdminGmail;
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'learnitoai.vercel.app';
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
 
   useEffect(() => {
     if (!authorized || !isVerifiedAdminGmail) {
@@ -219,6 +223,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   async function handleAdminGmailSignIn() {
     setError('');
     setMessage('');
+    setNeedsDomainAllowlist(false);
     setGmailSigningIn(true);
     try {
       const signedInUser = await signInWithGmail();
@@ -231,6 +236,9 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
         refreshLocalSnapshot();
       }
     } catch (err) {
+      if (String(err?.code || '') === 'auth/unauthorized-domain') {
+        setNeedsDomainAllowlist(true);
+      }
       setError(mapFirebaseAuthError ? mapFirebaseAuthError(err) : err?.message || 'Admin Gmail sign-in failed.');
     } finally {
       setGmailSigningIn(false);
@@ -421,9 +429,38 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
           </form>
 
           {error && (
-            <p className="limit-alert" role="alert">
-              {error}
-            </p>
+            <div className="admin-alert-stack">
+              <p className="limit-alert" role="alert">
+                {error}
+              </p>
+              {needsDomainAllowlist && (
+                <div className="admin-domain-fix-box">
+                  <span>
+                    Add <code className="admin-mono-inline">{currentHost}</code> to Firebase Authorized
+                    domains:
+                  </span>
+                  <div className="admin-row-actions">
+                    <button
+                      type="button"
+                      className="admin-row-btn"
+                      onClick={() => handleCopyValue('domain-host', currentHost)}
+                    >
+                      {copiedId === 'domain-host' ? <Check size={14} /> : <Copy size={14} />}
+                      {copiedId === 'domain-host' ? 'Copied domain' : `Copy ${currentHost}`}
+                    </button>
+                    <a
+                      href={firebaseAuthSettingsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="admin-row-btn primary"
+                    >
+                      <ExternalLink size={14} />
+                      Open Firebase Settings
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
           {message && (
             <p className="premium-message" role="status" aria-live="polite">
@@ -498,13 +535,42 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
         </header>
 
         {(message || error || cloudError) && (
-          <p
-            className={error || cloudError ? 'limit-alert admin-feedback' : 'premium-message admin-feedback'}
-            role={error || cloudError ? 'alert' : 'status'}
-            aria-live="polite"
-          >
-            {error || cloudError || message}
-          </p>
+          <div className="admin-feedback">
+            <p
+              className={error || cloudError ? 'limit-alert' : 'premium-message'}
+              role={error || cloudError ? 'alert' : 'status'}
+              aria-live="polite"
+            >
+              {error || cloudError || message}
+            </p>
+            {needsDomainAllowlist && (
+              <div className="admin-domain-fix-box">
+                <span>
+                  Add <code className="admin-mono-inline">{currentHost}</code> in Firebase Console →
+                  Authentication → Settings → Authorized domains:
+                </span>
+                <div className="admin-row-actions">
+                  <button
+                    type="button"
+                    className="admin-row-btn"
+                    onClick={() => handleCopyValue('domain-host', currentHost)}
+                  >
+                    {copiedId === 'domain-host' ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedId === 'domain-host' ? 'Copied domain' : `Copy ${currentHost}`}
+                  </button>
+                  <a
+                    href={firebaseAuthSettingsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="admin-row-btn primary"
+                  >
+                    <ExternalLink size={14} />
+                    Open Firebase Settings
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         <section className="admin-stats" aria-label="Learnito AI key metrics">

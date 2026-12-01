@@ -1032,8 +1032,33 @@ li p {
   opacity: 0.6;
 }
 
+.admin-feedback,
+.admin-alert-stack {
+  display: grid;
+  gap: 10px;
+}
+
 .admin-feedback {
   margin: 0 0 16px;
+}
+
+.admin-feedback > p,
+.admin-alert-stack > p {
+  margin: 0;
+}
+
+.admin-domain-fix-box {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  color: #334155;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 12px 14px;
 }
 
 .admin-stats {

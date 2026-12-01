@@ -8,13 +8,13 @@ import {
   getFirestore,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const ADMIN_EMAIL = 'mukilanmuthuvalathan01@gmail.com';
 
 export function isAdminEmail(email?: string | null): boolean {
@@ -197,6 +197,7 @@ export async function syncAuthenticatedUserProfile(user: {
   providerData?: { providerId?: string | null }[];
   customDisplayName?: string;
   providerOverride?: 'google.com' | 'password';
+  currentDeviceId?: string;
 }) {
   if (!user?.uid || !user?.email) return null;
 
@@ -239,10 +240,16 @@ export async function syncAuthenticatedUserProfile(user: {
     const existingExpiresMs = existingData.premiumExpiresAt
       ? Date.parse(existingData.premiumExpiresAt)
       : 0;
+    const rawExistingDevice = sanitizeDeviceIdForRules(existingData.activeDeviceId);
+    const claimedDevice =
+      rawExistingDevice === 'unbound'
+        ? sanitizeDeviceIdForRules(user.currentDeviceId)
+        : rawExistingDevice;
     const stillActive =
       Boolean(existingData.premiumActive) &&
       (!existingExpiresMs || existingExpiresMs > now) &&
-      Boolean(existingData.activeDeviceId);
+      Boolean(claimedDevice) &&
+      claimedDevice !== 'unbound';
 
     const nextPayload = sanitizeUserProfilePayload({
       uid: existingData.uid,
@@ -252,7 +259,7 @@ export async function syncAuthenticatedUserProfile(user: {
       providerId: sanitized.provider,
       premiumActive: stillActive,
       premiumExpiresAt: stillActive ? existingData.premiumExpiresAt : '',
-      activeDeviceId: stillActive ? existingData.activeDeviceId : '',
+      activeDeviceId: stillActive ? claimedDevice : '',
       paymentMethod: stillActive ? existingData.paymentMethod : 'none',
       paymentId: stillActive ? existingData.paymentId : ''
     });
@@ -426,31 +433,43 @@ export function subscribeToAllUsersForAdmin(
     return () => {};
   }
 
-  const usersQuery = query(collection(db, 'users'), orderBy('updatedAt', 'desc'), limit(200));
+  const usersQuery = query(collection(db, 'users'), limit(200));
 
   return onSnapshot(
     usersQuery,
     (snapshot) => {
-      const list: AdminUserRecord[] = snapshot.docs.map((item) => {
-        const data = item.data();
-        return {
-          uid: String(data.uid || item.id),
-          email: String(data.email || ''),
-          displayName: String(data.displayName || 'Student'),
-          photoURL: String(data.photoURL || ''),
-          provider: data.provider === 'password' ? 'password' : 'google.com',
-          premiumActive: Boolean(data.premiumActive),
-          premiumExpiresAt: String(data.premiumExpiresAt || ''),
-          activeDeviceId: String(data.activeDeviceId || ''),
-          paymentMethod:
-            data.paymentMethod === 'razorpay' || data.paymentMethod === 'whatsapp'
-              ? data.paymentMethod
-              : 'none',
-          paymentId: String(data.paymentId || ''),
-          createdAt: data.createdAt,
-          updatedAt: data.updatedAt
-        };
-      });
+      const toMillis = (val: unknown): number => {
+        if (!val) return 0;
+        if (typeof val === 'object' && typeof (val as { toMillis?: () => number }).toMillis === 'function') {
+          return (val as { toMillis: () => number }).toMillis();
+        }
+        const parsed = Date.parse(String(val));
+        return Number.isNaN(parsed) ? 0 : parsed;
+      };
+
+      const list: AdminUserRecord[] = snapshot.docs
+        .map((item) => {
+          const data = item.data();
+          return {
+            uid: String(data.uid || item.id),
+            email: String(data.email || ''),
+            displayName: String(data.displayName || 'Student'),
+            photoURL: String(data.photoURL || ''),
+            provider: (data.provider === 'password' ? 'password' : 'google.com') as 'google.com' | 'password',
+            premiumActive: Boolean(data.premiumActive),
+            premiumExpiresAt: String(data.premiumExpiresAt || ''),
+            activeDeviceId: String(data.activeDeviceId || ''),
+            paymentMethod: (
+              data.paymentMethod === 'razorpay' || data.paymentMethod === 'whatsapp'
+                ? data.paymentMethod
+                : 'none'
+            ) as PaymentMethodType,
+            paymentId: String(data.paymentId || ''),
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt
+          };
+        })
+        .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
       onUsers(list);
     },
     (error) => {
