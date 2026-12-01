@@ -16,6 +16,7 @@ import {
   X
 } from 'lucide-react';
 import PageLayout, { PageLink } from './PageLayout.jsx';
+import { RazorpayPaymentSection } from '../AuthModal.jsx';
 import { deleteNote, getNotes, saveNote } from '../storage.js';
 import { WHATSAPP_PREMIUM_LINK } from '../routes.js';
 import {
@@ -152,6 +153,16 @@ export default function LearnitoChatPage({
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const notesPanelRef = useRef(null);
+
+  useEffect(() => {
+    function syncUsage() {
+      const next = getUsageStatus();
+      setUsage(next);
+      if (onUsageChange) onUsageChange(next);
+    }
+    window.addEventListener('learnito-premium-updated', syncUsage);
+    return () => window.removeEventListener('learnito-premium-updated', syncUsage);
+  }, [onUsageChange]);
 
   useEffect(() => {
     let active = true;
@@ -588,7 +599,25 @@ export default function LearnitoChatPage({
                 </div>
               </div>
               <div className="chat-lock-controls">
-                <form className="chat-lock-form" onSubmit={handleUnlockSubmit}>
+                <RazorpayPaymentSection
+                  compact
+                  returnView="chat"
+                  usage={usage}
+                  onActivated={(msg) => {
+                    const next = getUsageStatus();
+                    setUsage(next);
+                    if (onUsageChange) onUsageChange(next);
+                    setUnlockError('');
+                    setStatusNotice(msg);
+                  }}
+                  onError={(err) => setUnlockError(err)}
+                />
+                <form
+                  className="chat-lock-form first-payment-method-box"
+                  onSubmit={handleUnlockSubmit}
+                  hidden
+                  aria-hidden="true"
+                >
                   <label className="sr-only-label" htmlFor="chat-unlock-code">
                     Premium activation code
                   </label>
@@ -597,7 +626,7 @@ export default function LearnitoChatPage({
                     type="text"
                     value={unlockCode}
                     onChange={(event) => setUnlockCode(event.target.value)}
-                    placeholder="Enter Premium code (LA-...)"
+                    placeholder="Or enter WhatsApp Premium code (LA-...)"
                   />
                   <button type="submit" className="chat-unlock-submit">
                     Unlock
@@ -605,13 +634,15 @@ export default function LearnitoChatPage({
                 </form>
                 <div className="chat-lock-links">
                   <PageLink view="premium" onNavigate={onNavigate} className="chat-lock-primary-link">
-                    Get Premium
+                    Open Full Premium Details
                   </PageLink>
                   <a
                     href={WHATSAPP_PREMIUM_LINK}
                     target="_blank"
                     rel="noreferrer"
-                    className="chat-lock-secondary-link"
+                    className="chat-lock-secondary-link first-payment-method-box"
+                    hidden
+                    aria-hidden="true"
                   >
                     WhatsApp Activation
                   </a>

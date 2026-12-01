@@ -46,6 +46,8 @@ export interface ChatAttachmentItem {
 
 export interface PremiumProof {
   deviceId?: string;
+  boundDeviceId?: string;
+  email?: string;
   code?: string;
 }
 
@@ -85,8 +87,10 @@ export function computeExpectedPremiumCode(deviceId: string): string {
 
 export function verifyPremiumProof(proof?: PremiumProof | null): boolean {
   const deviceId = String(proof?.deviceId || '').trim();
+  const boundDeviceId = String(proof?.boundDeviceId || '').trim();
   const code = String(proof?.code || '').trim().toUpperCase();
   if (!deviceId || !code) return false;
+  if (boundDeviceId && boundDeviceId !== deviceId) return false;
   return code === computeExpectedPremiumCode(deviceId);
 }
 

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Copy } from 'lucide-react';
 import PageLayout, { PageLink } from './PageLayout.jsx';
 import { WHATSAPP_PREMIUM_LINK } from '../routes.js';
 import { activatePremiumCode, getOrCreateDeviceId, getUsageStatus } from '../premium.js';
+import { RazorpayPaymentSection } from '../AuthModal.jsx';
 
 const SECTIONS = [
   {
@@ -11,15 +12,15 @@ const SECTIONS = [
   },
   {
     title: 'Premium access',
-    body: 'Premium unlocks unlimited note generation and Learnito AI Chat for 28 days on the activated device ID.'
+    body: 'Premium unlocks unlimited note generation and Learnito AI Chat for 28 days.'
   },
   {
-    title: 'WhatsApp payment',
-    body: 'Premium support and payment guidance happen through WhatsApp for a simple and safe activation process.'
+    title: 'Instant Razorpay payment',
+    body: 'Sign in with your email first, then pay via Razorpay to automatically unlock 28-day Premium for your account.'
   },
   {
     title: 'Safe and secure',
-    body: 'Send your device ID only through the official Access Premium WhatsApp button shown in the app.'
+    body: 'Sign in with your email before paying via Razorpay so your 28-day Premium access activates automatically.'
   }
 ];
 
@@ -32,6 +33,16 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
   const [copied, setCopied] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    function syncUsage() {
+      const next = getUsageStatus();
+      setUsage(next);
+      if (onUsageChange) onUsageChange(next);
+    }
+    window.addEventListener('learnito-premium-updated', syncUsage);
+    return () => window.removeEventListener('learnito-premium-updated', syncUsage);
+  }, [onUsageChange]);
 
   async function handleCopyDeviceId() {
     if (!deviceId) return;
@@ -70,7 +81,7 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
       view="premium"
       eyebrow="Premium"
       title="Learnito AI Premium"
-      intro="Premium is simple: 10 free notes per month, then unlimited note generation for 28 days after activation."
+      intro="Premium unlocks unlimited note generation and Learnito AI Chat for 28 days. Sign in with your email and pay instantly via Razorpay."
       onNavigate={onNavigate}
     >
       <div className="info-grid">
@@ -83,30 +94,53 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
       </div>
 
       <section className="info-card info-spotlight premium-page-box" aria-labelledby="premium-activate-heading">
-        <div className="premium-page-grid">
+        <div className="premium-page-grid single-column">
           <div>
-            <p className="eyebrow">{usage.premiumActive ? 'Active status' : 'Activate on this device'}</p>
+            <p className="eyebrow">{usage.premiumActive ? 'Active status' : 'Instant Razorpay Payment'}</p>
             <h2 id="premium-activate-heading">
-              {usage.premiumActive ? 'Premium is active on this device' : 'Activate your 28-day Premium access'}
+              {usage.premiumActive
+                ? `Premium is active${usage.boundEmail ? ` for ${usage.boundEmail}` : ' on this device'}`
+                : 'Pay with Razorpay (Automatic Activation)'}
             </h2>
             <p>
               {usage.premiumActive
-                ? 'Unlimited note generation is enabled on this browser and device.'
-                : `${usage.count}/${usage.limit} free generated notes used this month. Copy your Device ID and send it on WhatsApp, or enter your activation code below.`}
+                ? 'Unlimited note generation and Learnito AI Chat are enabled for your account.'
+                : `${usage.count}/${usage.limit} free generated notes used this month. Sign in with your email first, then complete Razorpay checkout to automatically unlock Premium.`}
             </p>
-            {!usage.premiumActive && (
-              <a
-                className="premium-access-button"
-                href={WHATSAPP_PREMIUM_LINK}
-                rel="noreferrer"
-                target="_blank"
-              >
-                Access Premium via WhatsApp
-              </a>
+
+            <RazorpayPaymentSection
+              usage={usage}
+              returnView="app"
+              onActivated={(msg) => {
+                const next = getUsageStatus();
+                setUsage(next);
+                if (onUsageChange) onUsageChange(next);
+                setMessage(msg);
+                setError('');
+                if (onNavigate) onNavigate('app');
+              }}
+              onError={(err) => {
+                setError(err);
+                setMessage('');
+              }}
+            />
+
+            {message && (
+              <p className="premium-message" role="status" aria-live="polite">
+                {message}
+              </p>
+            )}
+            {error && (
+              <p className="limit-alert" role="alert">
+                {error}
+              </p>
             )}
           </div>
 
-          <div className="premium-page-controls">
+          <div className="premium-page-controls first-payment-method-box" hidden aria-hidden="true">
+            <p className="payment-method-subtitle">
+              Method 2 — First Payment Method (WhatsApp &amp; Device ID Code)
+            </p>
             <div className="device-box compact-top">
               <span>Your device ID</span>
               <div>
@@ -138,15 +172,15 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
               </div>
             </form>
 
-            {message && (
-              <p className="premium-message" role="status" aria-live="polite">
-                {message}
-              </p>
-            )}
-            {error && (
-              <p className="limit-alert" role="alert">
-                {error}
-              </p>
+            {!usage.premiumActive && (
+              <a
+                className="premium-access-button secondary-whatsapp-button"
+                href={WHATSAPP_PREMIUM_LINK}
+                rel="noreferrer"
+                target="_blank"
+              >
+                Access Premium via WhatsApp
+              </a>
             )}
           </div>
         </div>

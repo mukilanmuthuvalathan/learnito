@@ -19,11 +19,15 @@ import {
 import './styles.css';
 import {
   activatePremiumCode,
+  detectRazorpayPaymentFromUrl,
   getOrCreateDeviceId,
+  getPendingRazorpayCheckout,
   getUsageStatus,
   incrementUsage
 } from './premium.js';
 import FocusTimer from './FocusTimer.jsx';
+import { AuthProvider, useAuth } from './AuthContext.jsx';
+import { AuthModal, AuthTopbarControls, RazorpayPaymentSection } from './AuthModal.jsx';
 import { PageLink } from './pages/PageLayout.jsx';
 import {
   FOUNDER_PORTFOLIO_URL,
@@ -155,6 +159,7 @@ function updatePageMeta(view) {
 }
 
 function App() {
+  const { user, authReady, activateRazorpayForCurrentUser } = useAuth();
   const [sourceText, setSourceText] = useState(sampleText);
   const [title, setTitle] = useState('Photosynthesis review');
   const [notes, setNotes] = useState([]);
@@ -174,6 +179,56 @@ function App() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [view, setView] = useState(() => resolveViewFromPath(window.location.pathname, ASSET_BASE));
   const limitReached = !usage.premiumActive && usage.count >= usage.limit;
+
+  useEffect(() => {
+    function handlePremiumSync() {
+      setUsage(getUsageStatus());
+    }
+    window.addEventListener('learnito-premium-updated', handlePremiumSync);
+    window.addEventListener('storage', handlePremiumSync);
+    return () => {
+      window.removeEventListener('learnito-premium-updated', handlePremiumSync);
+      window.removeEventListener('storage', handlePremiumSync);
+    };
+  }, []);
+
+  useEffect(() => {
+    setUsage(getUsageStatus(user?.email || ''));
+  }, [user?.email]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    const pending = getPendingRazorpayCheckout();
+    const detected = detectRazorpayPaymentFromUrl(
+      window.location.search,
+      typeof document !== 'undefined' ? document.referrer : '',
+      Boolean(pending)
+    );
+    if (!detected.detected) return;
+
+    const targetView = pending?.returnView === 'chat' ? 'chat' : 'app';
+    const targetHref = buildRouteHref(targetView, ASSET_BASE);
+    window.history.replaceState({}, '', targetHref);
+
+    const targetEmail = user?.email || pending?.email || '';
+    if (!targetEmail) {
+      setError('Please sign in with the email used for Razorpay payment to activate Premium.');
+      return;
+    }
+
+    activateRazorpayForCurrentUser({ paymentId: detected.paymentId }).then((res) => {
+      setUsage(getUsageStatus());
+      if (res.ok) {
+        setView(targetView);
+        setMessage(`Razorpay payment successful! Premium is now active for ${targetEmail}.`);
+        setError('');
+        setStatus('Premium is activated');
+      } else if (res.error) {
+        setError(res.error);
+        setStatus('Premium activation blocked');
+      }
+    });
+  }, [authReady, user?.email, activateRazorpayForCurrentUser]);
 
   useEffect(() => {
     loadAnalyticsWhenReady();
@@ -573,6 +628,7 @@ function App() {
               </div>
             </div>
             <div className="topbar-actions">
+              <AuthTopbarControls />
               <button className="utility-button" type="button" onClick={shareLearnito}>
                 <Share2 size={17} />
                 Share
@@ -679,15 +735,15 @@ function App() {
             <h2>{usage.premiumActive ? 'Premium active' : 'Premium access'}</h2>
             <p className="muted">
               {usage.premiumActive
-                ? 'Premium active on this device. Unlimited note generation is available for 28 days from activation.'
+                ? `Premium active${usage.boundEmail ? ` for ${usage.boundEmail}` : ''} on this single device. Unlimited note generation and Learnito AI Chat are available for 28 days.`
                 : `${usage.count}/${usage.limit} free generated notes used this month. Free users get 10 notes per month.`}
             </p>
             {!usage.premiumActive && (
               <ul className="premium-benefits">
                 <li>10 free notes every month</li>
                 <li>Premium gives unlimited notes + Learnito AI Chat for 28 days</li>
-                <li>WhatsApp payment and activation support</li>
-                <li>Safe and secure payment guidance</li>
+                <li>Instant Razorpay payment</li>
+                <li>Safe and secure online payment</li>
               </ul>
             )}
 
@@ -702,47 +758,66 @@ function App() {
               </p>
             )}
 
-            <div className="device-box">
-              <span>Your device ID</span>
-              <div>
-                <input id="device-id" aria-label="Your device ID" readOnly value={deviceId} />
-                <button
-                  className="copy-device-button"
-                  type="button"
-                  onClick={copyDeviceId}
-                  aria-label="Copy device ID"
-                >
-                  <Copy size={16} />
-                  {copied ? 'Copied' : 'Copy'}
+            <RazorpayPaymentSection
+              usage={usage}
+              onActivated={(msg) => {
+                setUsage(getUsageStatus());
+                setMessage(msg);
+                setError('');
+                setStatus('Premium is activated');
+              }}
+              onError={(err) => {
+                setError(err);
+                setMessage('');
+              }}
+            />
+
+            <div className="first-payment-method-box" hidden aria-hidden="true">
+              <p className="payment-method-subtitle">
+                Alternative Payment Method (WhatsApp &amp; Device ID Code)
+              </p>
+              <div className="device-box">
+                <span>Your device ID</span>
+                <div>
+                  <input id="device-id" aria-label="Your device ID" readOnly value={deviceId} />
+                  <button
+                    className="copy-device-button"
+                    type="button"
+                    onClick={copyDeviceId}
+                    aria-label="Copy device ID"
+                  >
+                    <Copy size={16} />
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+
+              <label className="field-label compact" htmlFor="premium-code">
+                Premium code
+              </label>
+              <div className="premium-form">
+                <input
+                  id="premium-code"
+                  value={premiumCode}
+                  onChange={(event) => setPremiumCode(event.target.value)}
+                  placeholder="LA-..."
+                />
+                <button type="button" onClick={activatePremium}>
+                  Activate
                 </button>
               </div>
-            </div>
 
-            <label className="field-label compact" htmlFor="premium-code">
-              Premium code
-            </label>
-            <div className="premium-form">
-              <input
-                id="premium-code"
-                value={premiumCode}
-                onChange={(event) => setPremiumCode(event.target.value)}
-                placeholder="LA-..."
-              />
-              <button type="button" onClick={activatePremium}>
-                Activate
-              </button>
+              {!usage.premiumActive && (
+                <a
+                  className="premium-access-button secondary-whatsapp-button"
+                  href={WHATSAPP_PREMIUM_LINK}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Access Premium via WhatsApp
+                </a>
+              )}
             </div>
-
-            {!usage.premiumActive && (
-              <a
-                className="premium-access-button"
-                href={WHATSAPP_PREMIUM_LINK}
-                rel="noreferrer"
-                target="_blank"
-              >
-                Access Premium
-              </a>
-            )}
 
             <p className="sidebar-page-link-wrap">
               <PageLink view="premium" onNavigate={navigate} className="study-section-link">
@@ -751,20 +826,23 @@ function App() {
             </p>
 
             {limitReached && (
-              <div className="whatsapp-payment-card">
+              <div className="whatsapp-payment-card" hidden aria-hidden="true">
                 <img src={`${ASSET_BASE}whatsapp-qr.jpeg`} alt="WhatsApp premium payment QR code" />
                 <h3>Free trial finished</h3>
                 <p>You used 10 free note generations this month.</p>
-                <p>Scan this WhatsApp QR to pay for premium and send your device ID for activation.</p>
+                <p>
+                  Sign in with your email and pay via Razorpay above for instant activation, or scan
+                  this WhatsApp QR and send your device ID.
+                </p>
                 <a
                   className="premium-access-button"
                   href={WHATSAPP_PREMIUM_LINK}
                   rel="noreferrer"
                   target="_blank"
                 >
-                  Access Premium
+                  Access Premium via WhatsApp
                 </a>
-                <strong>Safe and secure WhatsApp payment support.</strong>
+                <strong>Safe and secure Razorpay &amp; WhatsApp payment support.</strong>
               </div>
             )}
           </div>
@@ -911,4 +989,9 @@ function createNoteId() {
   return `note-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(
+  <AuthProvider>
+    <App />
+    <AuthModal />
+  </AuthProvider>
+);

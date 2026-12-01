@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Learnito AI user profile isolated to the account owner with single-device Premium lock.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional avatar URL.",
+          "maxLength": 500
+        },
+        "provider": {
+          "type": "string",
+          "description": "Authentication provider identifier (google.com or password).",
+          "enum": ["google.com", "password"],
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "premiumActive": {
+          "type": "boolean",
+          "description": "Whether 28-day Premium access is active for this user email."
+        },
+        "premiumExpiresAt": {
+          "type": "string",
+          "description": "ISO expiration timestamp for Premium access, or empty string when inactive.",
+          "maxLength": 64
+        },
+        "activeDeviceId": {
+          "type": "string",
+          "description": "Single bound device ID permitted to use Premium for this user email.",
+          "maxLength": 128
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment method used to activate Premium (none, razorpay, whatsapp).",
+          "enum": ["none", "razorpay", "whatsapp"],
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "paymentId": {
+          "type": "string",
+          "description": "Razorpay payment reference or activation code.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoURL",
+        "provider",
+        "premiumActive",
+        "premiumExpiresAt",
+        "activeDeviceId",
+        "paymentMethod",
+        "paymentId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Owner-only user profile documents with single-device Premium lock."
+    }
+  }
+}

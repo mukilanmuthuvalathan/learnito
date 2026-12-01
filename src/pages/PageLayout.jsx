@@ -10,6 +10,7 @@ import {
   buildRouteHref,
   shouldInterceptNavigation
 } from '../routes.js';
+import { AuthTopbarControls } from '../AuthModal.jsx';
 
 const ASSET_BASE = import.meta.env.BASE_URL;
 
@@ -61,9 +62,12 @@ export default function PageLayout({
               <h1>{title}</h1>
             </div>
           </PageLink>
-          <PageLink view="app" onNavigate={onNavigate} className="secondary-link">
-            Back to app
-          </PageLink>
+          <div className="info-header-actions">
+            <AuthTopbarControls />
+            <PageLink view="app" onNavigate={onNavigate} className="secondary-link">
+              Back to app
+            </PageLink>
+          </div>
         </header>
 
         <nav className="page-top-nav" aria-label="Primary pages">

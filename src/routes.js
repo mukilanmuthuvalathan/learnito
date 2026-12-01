@@ -6,6 +6,7 @@ export const HOME_TITLE = `${HOME_HEADING} | Learnito`;
 export const SITE_ORIGIN = 'https://learnitoai.vercel.app';
 export const SUPPORT_EMAIL = 'learnitoai@gmail.com';
 export const SUPPORT_MAIL_LINK = 'mailto:learnitoai@gmail.com?subject=Learnito%20AI%20Feedback%20and%20Support';
+export const RAZORPAY_PREMIUM_LINK = 'https://rzp.io/rzp/GHEvibw9';
 export const WHATSAPP_PREMIUM_LINK = 'https://wa.me/message/6FSCTMUBFVESK1?src=qr';
 export const FOUNDER_PORTFOLIO_URL = 'https://mukilangenai.vercel.app/';
 export const MOXFORGE_URL = 'https://moxforge.vercel.app/';
