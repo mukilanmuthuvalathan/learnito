@@ -6,12 +6,9 @@ import {
   CreditCard,
   ExternalLink,
   Loader2,
-  LogIn,
   LogOut,
-  Mail,
   ShieldCheck,
   User,
-  UserPlus,
   X
 } from 'lucide-react';
 import { useAuth } from './AuthContext.jsx';
@@ -373,11 +370,7 @@ export function AuthTopbarControls() {
                   <span>{user.email}</span>
                   <span className="profile-provider-badge">
                     <ShieldCheck size={12} />
-                    {usage?.premiumActive
-                      ? 'Premium Active'
-                      : user.provider === 'google.com'
-                        ? 'Gmail Account'
-                        : 'Learnito Account'}
+                    {usage?.premiumActive ? 'Premium Active' : 'Google Account'}
                   </span>
                 </div>
               </div>
@@ -405,7 +398,7 @@ export function AuthTopbarControls() {
                 </span>
                 <div className="profile-dropdown-identity">
                   <strong>Welcome to Learnito AI</strong>
-                  <span>Sign in with Gmail or create an account</span>
+                  <span>Sign in with your Google account</span>
                 </div>
               </div>
 
@@ -420,21 +413,8 @@ export function AuthTopbarControls() {
                   openAuthModal('signin');
                 }}
               >
-                <LogIn size={16} />
-                <span>Sign In</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                className="profile-dropdown-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  openAuthModal('signup');
-                }}
-              >
-                <UserPlus size={16} />
-                <span>Sign Up</span>
+                <GmailIcon />
+                <span>Sign in with Google</span>
               </button>
             </>
           )}
@@ -447,25 +427,18 @@ export function AuthTopbarControls() {
 export function AuthModal() {
   const {
     modalOpen,
-    modalMode,
-    googleAuthAvailable,
-    setModalMode,
+    authNotice,
     closeAuthModal,
     signInWithGmail,
-    signInWithEmail,
-    signUpWithEmail,
     mapFirebaseAuthError
   } = useAuth();
 
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setError('');
-  }, [modalMode, modalOpen]);
+  }, [modalOpen]);
 
   useEffect(() => {
     if (!modalOpen) return undefined;
@@ -480,35 +453,13 @@ export function AuthModal() {
 
   if (!modalOpen) return null;
 
-  const isSignUp = modalMode === 'signup';
-
-  async function handleGmailClick() {
+  async function handleGoogleClick() {
     setError('');
     setBusy(true);
     try {
       await signInWithGmail();
     } catch (err) {
       setError(mapFirebaseAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleFormSubmit(event) {
-    event.preventDefault();
-    setError('');
-    setBusy(true);
-    try {
-      if (isSignUp) {
-        await signUpWithEmail({ name, email, password });
-      } else {
-        await signInWithEmail({ email, password });
-      }
-      setName('');
-      setEmail('');
-      setPassword('');
-    } catch (err) {
-      setError(err?.message || 'Could not complete authentication.');
     } finally {
       setBusy(false);
     }
@@ -528,9 +479,7 @@ export function AuthModal() {
         <div className="auth-modal-header">
           <div>
             <p className="eyebrow">Learnito Account</p>
-            <h2 id="auth-modal-heading">
-              {isSignUp ? 'Create your Learnito account' : 'Sign in to Learnito AI'}
-            </h2>
+            <h2 id="auth-modal-heading">Sign in with Google</h2>
           </div>
           <button
             type="button"
@@ -542,116 +491,30 @@ export function AuthModal() {
           </button>
         </div>
 
-        <div className="auth-mode-tabs" role="tablist" aria-label="Sign In or Sign Up">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!isSignUp}
-            className={!isSignUp ? 'auth-tab active' : 'auth-tab'}
-            onClick={() => setModalMode('signin')}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={isSignUp}
-            className={isSignUp ? 'auth-tab active' : 'auth-tab'}
-            onClick={() => setModalMode('signup')}
-          >
-            Sign Up
-          </button>
-        </div>
+        <p className="auth-google-subtitle">
+          {authNotice ||
+            'Sign in with your Google account to sync your Learnito AI profile and 28-day Premium access.'}
+        </p>
 
-        {googleAuthAvailable && (
-          <>
-            <button
-              type="button"
-              className="auth-gmail-button"
-              onClick={handleGmailClick}
-              disabled={busy}
-            >
-              {busy ? <Loader2 size={18} className="spin" /> : <GmailIcon />}
-              <span>{isSignUp ? 'Sign up with Gmail' : 'Continue with Gmail'}</span>
-            </button>
+        <button
+          type="button"
+          className="auth-gmail-button"
+          onClick={handleGoogleClick}
+          disabled={busy}
+        >
+          {busy ? <Loader2 size={18} className="spin" /> : <GmailIcon />}
+          <span>{busy ? 'Connecting to Google...' : 'Continue with Google'}</span>
+        </button>
 
-            <div className="auth-divider">
-              <span>or {isSignUp ? 'sign up with Gmail / email' : 'sign in with Gmail / email'}</span>
-            </div>
-          </>
+        {error && (
+          <p className="auth-error-msg auth-google-error" role="alert">
+            {error}
+          </p>
         )}
 
-        <form className="auth-form" onSubmit={handleFormSubmit} noValidate>
-          {isSignUp && (
-            <div className="auth-field">
-              <label htmlFor="auth-full-name">Full name</label>
-              <input
-                id="auth-full-name"
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Enter your full name"
-                maxLength={100}
-                autoComplete="name"
-                required
-              />
-            </div>
-          )}
-
-          <div className="auth-field">
-            <label htmlFor="auth-email-input">Gmail / Email address</label>
-            <input
-              id="auth-email-input"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@gmail.com"
-              maxLength={254}
-              autoComplete="email"
-              required
-            />
-          </div>
-
-          <div className="auth-field">
-            <label htmlFor="auth-password-input">Password</label>
-            <input
-              id="auth-password-input"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={isSignUp ? 'Create a password (min 6 chars)' : 'Enter your password'}
-              autoComplete={isSignUp ? 'new-password' : 'current-password'}
-              required
-            />
-          </div>
-
-          {error && (
-            <p className="auth-error-msg" role="alert">
-              {error}
-            </p>
-          )}
-
-          <button type="submit" className="auth-submit-btn" disabled={busy}>
-            {busy ? (
-              <Loader2 size={18} className="spin" />
-            ) : isSignUp ? (
-              <UserPlus size={18} />
-            ) : (
-              <Mail size={18} />
-            )}
-            <span>{isSignUp ? 'Create Account' : 'Sign In'}</span>
-          </button>
-        </form>
-
-        <p className="auth-switch-copy">
-          {isSignUp ? 'Already have an account?' : "Don't have an account yet?"}{' '}
-          <button
-            type="button"
-            className="auth-switch-link"
-            onClick={() => setModalMode(isSignUp ? 'signin' : 'signup')}
-          >
-            {isSignUp ? 'Sign In' : 'Sign Up'}
-          </button>
+        <p className="auth-google-note">
+          One-click secure Google sign-in. Your email is used only to identify your Learnito AI
+          account and Premium license.
         </p>
       </div>
     </div>

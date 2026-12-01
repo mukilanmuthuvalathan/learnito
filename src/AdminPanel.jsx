@@ -425,23 +425,19 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
             single-device locks, and activation links.
           </p>
 
-          {googleAuthAvailable && (
-            <>
-              <button
-                type="button"
-                className="admin-gmail-button"
-                onClick={handleAdminGmailSignIn}
-                disabled={gmailSigningIn}
-              >
-                <UserCheck size={18} />
-                {gmailSigningIn ? 'Connecting Admin Gmail...' : 'Sign in with Admin Gmail'}
-              </button>
+          <button
+            type="button"
+            className="admin-gmail-button"
+            onClick={handleAdminGmailSignIn}
+            disabled={gmailSigningIn}
+          >
+            <UserCheck size={18} />
+            {gmailSigningIn ? 'Connecting Google Account...' : 'Sign in with Google'}
+          </button>
 
-              <div className="admin-login-divider" role="separator">
-                <span>or use admin password</span>
-              </div>
-            </>
-          )}
+          <div className="admin-login-divider" role="separator">
+            <span>or use admin password</span>
+          </div>
 
           <form onSubmit={handlePasswordLogin} className="admin-login-form">
             <label className="field-label" htmlFor="admin-password">
@@ -642,29 +638,14 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
             {!isVerifiedAdminGmail ? (
               <div className="admin-cloud-connect">
                 <div>
-                  <h2>
-                    {googleAuthAvailable
-                      ? 'Connect Admin Gmail for live user management'
-                      : `Authorize ${currentHost} in Firebase to connect Admin Gmail`}
-                  </h2>
+                  <h2>Connect Google Admin for live user management</h2>
                   <p className="muted">
-                    {googleAuthAvailable ? (
-                      <>
-                        Sign in with <strong>{ADMIN_EMAIL}</strong> to view registered Learnito AI
-                        accounts, verify Razorpay payments, grant or extend 28-day Premium, and
-                        reset single-device locks in real time.
-                      </>
-                    ) : (
-                      <>
-                        Add <code className="admin-mono-inline">{currentHost}</code> under Firebase
-                        Console → Authentication → Settings → Authorized domains, then click{' '}
-                        <strong>Re-check Domain</strong> to unlock live cloud accounts with{' '}
-                        <strong>{ADMIN_EMAIL}</strong>.
-                      </>
-                    )}
+                    Sign in with <strong>{ADMIN_EMAIL}</strong> via Google Login to view registered
+                    Learnito AI accounts, verify Razorpay payments, grant or extend 28-day Premium,
+                    and reset single-device locks in real time.
                   </p>
                 </div>
-                {googleAuthAvailable ? (
+                <div className="admin-row-actions">
                   <button
                     type="button"
                     className="admin-primary-btn"
@@ -672,38 +653,20 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                     disabled={gmailSigningIn}
                   >
                     <UserCheck size={17} />
-                    {gmailSigningIn ? 'Connecting...' : 'Connect Admin Gmail'}
+                    {gmailSigningIn ? 'Connecting...' : 'Sign in with Google'}
                   </button>
-                ) : (
-                  <div className="admin-row-actions">
-                    <button
-                      type="button"
-                      className="admin-row-btn"
-                      onClick={() => handleCopyValue('domain-host-panel', currentHost)}
-                    >
-                      {copiedId === 'domain-host-panel' ? <Check size={14} /> : <Copy size={14} />}
-                      {copiedId === 'domain-host-panel' ? 'Copied domain' : `Copy ${currentHost}`}
-                    </button>
+                  {!googleAuthAvailable && (
                     <a
                       href={firebaseAuthSettingsUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="admin-row-btn primary"
+                      className="admin-row-btn"
                     >
                       <ExternalLink size={14} />
-                      Open Firebase Settings
+                      Authorize {currentHost}
                     </a>
-                    <button
-                      type="button"
-                      className="admin-row-btn"
-                      onClick={handleRecheckDomain}
-                      disabled={recheckingDomain}
-                    >
-                      <RefreshCw size={14} />
-                      {recheckingDomain ? 'Checking...' : 'Re-check Domain'}
-                    </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             ) : (
               <>
