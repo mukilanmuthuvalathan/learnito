@@ -889,7 +889,12 @@ export function detectRazorpayPaymentFromUrl(searchString = '') {
   ).trim();
   const signature = String(params.get('razorpay_signature') || '').trim();
 
-  if (!isValidRazorpayPaymentId(rzpPaymentId)) {
+  if (
+    !isValidRazorpayPaymentId(rzpPaymentId) ||
+    rzpLinkStatus === 'failed' ||
+    rzpLinkStatus === 'cancelled' ||
+    rzpLinkStatus === 'expired'
+  ) {
     return { detected: false };
   }
 

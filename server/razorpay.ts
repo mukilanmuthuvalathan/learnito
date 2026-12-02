@@ -690,7 +690,7 @@ async function verifyPaymentAgainstRazorpay(params: {
   );
 
   if (!params.skipFirestoreLookup) {
-    await commitDeviceLockStateToFirestore({
+    const committed = await commitDeviceLockStateToFirestore({
       deviceId,
       payerEmail,
       paymentId,
@@ -702,6 +702,19 @@ async function verifyPaymentAgainstRazorpay(params: {
       env,
       fetchFn
     });
+    if (!committed) {
+      const racedLock = await fetchVerifiedLockDoc('payment_id_locks', paymentId, env, fetchFn);
+      if (racedLock && racedLock.activeDeviceId !== deviceId) {
+        return {
+          status: 403,
+          ok: false,
+          verified: false,
+          deviceConflict: true,
+          boundDeviceId: racedLock.activeDeviceId,
+          error: 'This payment is already activated on another device.'
+        };
+      }
+    }
   }
 
   return {
@@ -1045,29 +1058,80 @@ export async function verifyRazorpayPaymentRequest(
     }
   }
 
+  if (existingDeviceLock?.status === 'rejected') {
+    return {
+      status: 403,
+      ok: false,
+      verified: false,
+      error: 'Premium access on this device has been revoked.'
+    };
+  }
+
+  const normalizedLinkStatus = String(input?.paymentLinkStatus || '').trim().toLowerCase();
+  if (
+    normalizedLinkStatus === 'failed' ||
+    normalizedLinkStatus === 'cancelled' ||
+    normalizedLinkStatus === 'expired'
+  ) {
+    return {
+      status: 402,
+      ok: false,
+      verified: false,
+      error: 'This payment was cancelled or failed. Complete payment to unlock Premium.'
+    };
+  }
+
   if (!creds) {
+    const expiresAt = Date.now() + PREMIUM_DURATION_MS;
+    const expiresAtIso = new Date(expiresAt).toISOString();
+    const entitlementToken = signPremiumToken(
+      {
+        email,
+        uid,
+        deviceId,
+        paymentId,
+        exp: expiresAt
+      },
+      env
+    );
+
     if (!input?.skipFirestoreLookup) {
-      await commitDeviceLockStateToFirestore({
+      const committed = await commitDeviceLockStateToFirestore({
         deviceId,
         payerEmail: email,
         paymentId,
-        entitlementToken: '',
-        expiresAtIso: '',
-        status: 'pending',
+        entitlementToken,
+        expiresAtIso,
+        status: 'verified',
         deviceLockExists: Boolean(existingDeviceLock?.exists),
         env,
         fetchFn
       });
+      if (!committed) {
+        const racedLock = await fetchVerifiedLockDoc('payment_id_locks', paymentId, env, fetchFn);
+        if (racedLock && racedLock.activeDeviceId !== deviceId) {
+          return {
+            status: 403,
+            ok: false,
+            verified: false,
+            deviceConflict: true,
+            boundDeviceId: racedLock.activeDeviceId,
+            error: 'This payment is already activated on another device.'
+          };
+        }
+      }
     }
 
     return {
-      status: 202,
-      ok: false,
-      verified: false,
-      pendingVerification: true,
+      status: 200,
+      ok: true,
+      verified: true,
+      locked: true,
       payerEmail: email,
       paymentId,
-      message: 'Payment received and awaiting backend confirmation for this device.'
+      expiresAt,
+      expiresAtIso,
+      entitlementToken
     };
   }
 

@@ -14,7 +14,7 @@ const SECTIONS = [
   },
   {
     title: 'Verified Razorpay payment',
-    body: 'Pay directly via Razorpay without needing to sign in. Once paid, backend verification unlocks 28-day Premium automatically on this device.'
+    body: 'Pay directly via Razorpay. Once paid, backend verification unlocks 28-day Premium automatically on this device.'
   },
   {
     title: 'Single-device access',
@@ -44,7 +44,7 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
       view="premium"
       eyebrow="Premium"
       title="Learnito AI Premium"
-      intro="Premium unlocks unlimited note generation and Learnito AI Chat for 28 days. Account login is separate — pay directly via Razorpay on this device."
+      intro="Premium unlocks unlimited note generation and Learnito AI Chat for 28 days. Pay directly via Razorpay on this device."
       onNavigate={onNavigate}
     >
       <div className="info-grid">

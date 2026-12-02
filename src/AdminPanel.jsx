@@ -14,7 +14,7 @@ import {
   Smartphone,
   Sparkles
 } from 'lucide-react';
-import { useAuth } from './AuthContext.jsx';
+import { AuthProvider, useAuth } from './AuthContext.jsx';
 import {
   ADMIN_EMAIL,
   adminManageDeviceLock,
@@ -108,7 +108,15 @@ async function copyText(text) {
   }
 }
 
-export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
+export default function AdminPanel(props) {
+  return (
+    <AuthProvider>
+      <AdminPanelInner {...props} />
+    </AuthProvider>
+  );
+}
+
+function AdminPanelInner({ onBack, onNavigate, onUsageChange }) {
   const {
     user: authUser,
     signInWithEmail,

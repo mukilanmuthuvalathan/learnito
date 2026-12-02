@@ -26,8 +26,6 @@ import {
   verifyAndActivateRazorpayPayment
 } from './premium.js';
 import FocusTimer from './FocusTimer.jsx';
-import { AuthProvider, useAuth } from './AuthContext.jsx';
-import { AuthModal, AuthTopbarControls } from './AuthModal.jsx';
 import { RazorpayPaymentSection } from './PaymentSection.jsx';
 import { PageLink } from './pages/PageLayout.jsx';
 import {
@@ -207,7 +205,6 @@ function updatePageMeta(view) {
 }
 
 function App() {
-  const { user, authReady } = useAuth();
   const [sourceText, setSourceText] = useState(sampleText);
   const [title, setTitle] = useState('Photosynthesis review');
   const [notes, setNotes] = useState([]);
@@ -236,10 +233,6 @@ function App() {
       window.removeEventListener('storage', handlePremiumSync);
     };
   }, []);
-
-  useEffect(() => {
-    setUsage(getUsageStatus(user?.email || ''));
-  }, [user?.email]);
 
   useEffect(() => {
     const pending = getPendingRazorpayCheckout();
@@ -623,7 +616,6 @@ function App() {
               </div>
             </div>
             <div className="topbar-actions">
-              <AuthTopbarControls />
               <button className="utility-button" type="button" onClick={shareLearnito}>
                 <Share2 size={17} />
                 Share
@@ -916,9 +908,4 @@ function createNoteId() {
   return `note-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-createRoot(document.getElementById('root')).render(
-  <AuthProvider>
-    <App />
-    <AuthModal />
-  </AuthProvider>
-);
+createRoot(document.getElementById('root')).render(<App />);

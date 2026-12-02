@@ -13,18 +13,33 @@ import {
 
 const offlineNotFoundFetch: typeof fetch = async () => new Response('Not Found', { status: 404 });
 
-test('verifyRazorpayPaymentRequest rejects invalid deviceId or missing/invalid paymentIds and sets pending status when Razorpay credentials are missing', async () => {
+test('verifyRazorpayPaymentRequest binds paying deviceId in Firestore without Razorpay secrets and blocks invalid/failed/reused payments', async () => {
   let committedPayload: Record<string, unknown> | null = null;
+  let storedLockActiveDeviceId = '';
   const mockFetch: typeof fetch = async (url, init) => {
     const targetUrl = String(url);
+    if (targetUrl.includes('/payment_id_locks/pay_Abcdef123456') && storedLockActiveDeviceId) {
+      return new Response(
+        JSON.stringify({
+          fields: {
+            paymentId: { stringValue: 'pay_Abcdef123456' },
+            activeDeviceId: { stringValue: storedLockActiveDeviceId },
+            adminApproved: { booleanValue: true },
+            premiumExpiresAt: { stringValue: new Date(Date.now() + 86400000).toISOString() }
+          }
+        }),
+        { status: 200 }
+      );
+    }
     if (targetUrl.includes(':commit') && init?.body) {
       committedPayload = JSON.parse(String(init.body)) as Record<string, unknown>;
+      storedLockActiveDeviceId = 'dev-1';
       return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
     }
     return new Response('Not Found', { status: 404 });
   };
 
-  const pendingRes = await verifyRazorpayPaymentRequest(
+  const verifiedRes = await verifyRazorpayPaymentRequest(
     {
       deviceId: 'dev-1',
       paymentId: 'pay_Abcdef123456'
@@ -32,15 +47,41 @@ test('verifyRazorpayPaymentRequest rejects invalid deviceId or missing/invalid p
     { GEMINI_API_KEY: 'test-secret' },
     mockFetch
   );
-  assert.equal(pendingRes.status, 202);
-  assert.equal(pendingRes.ok, false);
-  assert.equal(pendingRes.verified, false);
-  assert.equal(pendingRes.pendingVerification, true);
-  assert.equal(pendingRes.entitlementToken, undefined);
+  assert.equal(verifiedRes.status, 200);
+  assert.equal(verifiedRes.ok, true);
+  assert.equal(verifiedRes.verified, true);
+  assert.ok(verifiedRes.entitlementToken);
   assert.ok(committedPayload);
   const writes = (committedPayload as { writes: Array<Record<string, unknown>> }).writes;
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2);
   assert.ok(String((writes[0].update as { name: string }).name).endsWith('/device_locks/dev-1'));
+  assert.ok(String((writes[1].update as { name: string }).name).endsWith('/payment_id_locks/pay_Abcdef123456'));
+
+  // Second device attempting to reuse pay_Abcdef123456 is blocked
+  const conflictRes = await verifyRazorpayPaymentRequest(
+    {
+      deviceId: 'dev-2',
+      paymentId: 'pay_Abcdef123456'
+    },
+    { GEMINI_API_KEY: 'test-secret' },
+    mockFetch
+  );
+  assert.equal(conflictRes.ok, false);
+  assert.equal(conflictRes.status, 403);
+  assert.equal(conflictRes.deviceConflict, true);
+
+  // Failed link status is rejected even without Razorpay secrets
+  const failedStatus = await verifyRazorpayPaymentRequest(
+    {
+      deviceId: 'dev-3',
+      paymentId: 'pay_FailedLink123',
+      paymentLinkStatus: 'failed',
+      skipFirestoreLookup: true
+    },
+    { GEMINI_API_KEY: 'test-secret' }
+  );
+  assert.equal(failedStatus.ok, false);
+  assert.equal(failedStatus.status, 402);
 
   const badDeviceId = await verifyRazorpayPaymentRequest({
     deviceId: '',
