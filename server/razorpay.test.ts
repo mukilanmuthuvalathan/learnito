@@ -70,6 +70,35 @@ test('verifyRazorpayPaymentRequest binds paying deviceId in Firestore without Ra
   assert.equal(conflictRes.status, 403);
   assert.equal(conflictRes.deviceConflict, true);
 
+  // Second device passing reference_id belonging to an existing device_locks record is blocked
+  const refConflictRes = await verifyRazorpayPaymentRequest(
+    {
+      deviceId: 'dev-2',
+      paymentId: 'pay_BrandNew123456',
+      paymentLinkReferenceId: 'dev-1'
+    },
+    { GEMINI_API_KEY: 'test-secret' },
+    async (url) => {
+      if (String(url).includes('/device_locks/dev-1')) {
+        return new Response(
+          JSON.stringify({
+            fields: {
+              deviceId: { stringValue: 'dev-1' },
+              activeDeviceId: { stringValue: 'dev-1' },
+              status: { stringValue: 'checkout_started' }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }
+  );
+  assert.equal(refConflictRes.ok, false);
+  assert.equal(refConflictRes.status, 403);
+  assert.equal(refConflictRes.deviceConflict, true);
+  assert.equal(refConflictRes.boundDeviceId, 'dev-1');
+
   // Failed link status is rejected even without Razorpay secrets
   const failedStatus = await verifyRazorpayPaymentRequest(
     {

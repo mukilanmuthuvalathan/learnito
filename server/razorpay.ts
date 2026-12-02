@@ -1038,6 +1038,21 @@ export async function verifyRazorpayPaymentRequest(
       };
     }
 
+    const refDeviceId = String(input?.paymentLinkReferenceId || '').trim();
+    if (isValidDeviceId(refDeviceId) && refDeviceId !== deviceId) {
+      const refLock = await fetchRawLockDoc('device_locks', refDeviceId, env, fetchFn);
+      if (refLock?.exists) {
+        return {
+          status: 403,
+          ok: false,
+          verified: false,
+          deviceConflict: true,
+          boundDeviceId: refDeviceId,
+          error: 'This payment is already activated on another device.'
+        };
+      }
+    }
+
     if (email) {
       const emailLock = await fetchVerifiedLockDoc(
         'device_locks',

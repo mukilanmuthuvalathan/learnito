@@ -378,8 +378,22 @@ export function incrementUsage() {
   return getUsageStatus();
 }
 
-export function buildRazorpayCheckoutUrl() {
-  return RAZORPAY_PREMIUM_LINK;
+export function buildRazorpayCheckoutUrl(returnUrl = '', deviceId = '') {
+  const params = new URLSearchParams();
+  const cleanDeviceId = String(deviceId || '').trim();
+  if (cleanDeviceId) {
+    params.set('reference_id', cleanDeviceId);
+    params.set('notes[device_id]', cleanDeviceId);
+  }
+  const cleanReturnUrl = String(returnUrl || '').trim();
+  if (cleanReturnUrl && /^https?:\/\//i.test(cleanReturnUrl)) {
+    params.set('redirect_url', cleanReturnUrl);
+    params.set('callback_url', cleanReturnUrl);
+  }
+  const query = params.toString();
+  if (!query) return RAZORPAY_PREMIUM_LINK;
+  const separator = RAZORPAY_PREMIUM_LINK.includes('?') ? '&' : '?';
+  return `${RAZORPAY_PREMIUM_LINK}${separator}${query}`;
 }
 
 function registerCheckoutInBackend(deviceId) {
@@ -419,7 +433,7 @@ export function startRazorpayCheckout({ returnView = 'app', returnUrl = '' } = {
 
   return {
     ok: true,
-    checkoutUrl: buildRazorpayCheckoutUrl(),
+    checkoutUrl: buildRazorpayCheckoutUrl(returnUrl, currentDeviceId),
     pending
   };
 }

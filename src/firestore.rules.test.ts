@@ -202,11 +202,17 @@ test('Verified Razorpay payment silently binds paid deviceId independently of lo
   store.set('learnito_device_id', 'device-primary-01');
   setCurrentAuthEmail('');
 
-  // 1. User can start Razorpay checkout WITHOUT signing in or typing an email
-  const loggedOutStart = startRazorpayCheckout({ returnView: 'app' });
+  // 1. User can start Razorpay checkout WITHOUT signing in or typing an email, passing device parameters
+  const loggedOutStart = startRazorpayCheckout({
+    returnView: 'app',
+    returnUrl: 'https://learnitoai.vercel.app/'
+  });
   assert.equal(loggedOutStart.ok, true);
-  assert.equal(loggedOutStart.checkoutUrl, RAZORPAY_PREMIUM_LINK);
-  assert.equal(loggedOutStart.checkoutUrl.includes('device-primary-01'), false);
+  assert.ok(loggedOutStart.checkoutUrl);
+  assert.ok(loggedOutStart.checkoutUrl.startsWith(RAZORPAY_PREMIUM_LINK));
+  assert.ok(loggedOutStart.checkoutUrl.includes('reference_id=device-primary-01'));
+  assert.ok(loggedOutStart.checkoutUrl.includes('notes%5Bdevice_id%5D=device-primary-01'));
+  assert.ok(loggedOutStart.checkoutUrl.includes('callback_url=https%3A%2F%2Flearnitoai.vercel.app%2F'));
 
   const activation = activateRazorpayPremium({
     paymentId: 'pay_RzpSuccess998877',
