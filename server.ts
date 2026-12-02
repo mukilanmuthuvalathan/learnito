@@ -8,6 +8,7 @@ import {
   type LearnitoChatRequest
 } from './server/learnitoAi.ts';
 import {
+  handleRazorpayWebhookRequest,
   verifyRazorpayPaymentRequest,
   type VerifyPaymentInput
 } from './server/razorpay.ts';
@@ -19,6 +20,17 @@ const DIST_INDEX = path.join(DIST_DIR, 'index.html');
 
 async function startServer() {
   const app = express();
+
+  app.post('/api/razorpay-webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+    try {
+      const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+      const signature = String(req.headers['x-razorpay-signature'] || '').trim();
+      const result = await handleRazorpayWebhookRequest({ rawBody, signature });
+      res.status(result.status).json(result);
+    } catch {
+      res.status(400).json({ ok: false, verified: false, error: 'Invalid webhook payload.' });
+    }
+  });
 
   app.use(express.json({ limit: '25mb' }));
 

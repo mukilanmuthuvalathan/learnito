@@ -4,24 +4,15 @@ import {
   CheckCircle2,
   CreditCard,
   ExternalLink,
-  Loader2,
-  Mail,
-  RefreshCw,
   Smartphone
 } from 'lucide-react';
 import { RAZORPAY_PREMIUM_LINK } from './routes.js';
 import {
   buildRazorpayCheckoutUrl,
-  checkAndSyncEmailDeviceLock,
-  clearPendingRazorpayCheckout,
+  checkAndSyncDeviceStatus,
+  getOrCreateDeviceId,
   getPendingRazorpayCheckout,
-  getSavedPaymentEmail,
-  isValidPaymentEmail,
-  isValidRazorpayPaymentId,
-  normalizeEmail,
-  setSavedPaymentEmail,
-  startRazorpayCheckout,
-  verifyAndActivateRazorpayPayment
+  startRazorpayCheckout
 } from './premium.js';
 
 export function RazorpayPaymentSection({
@@ -34,19 +25,12 @@ export function RazorpayPaymentSection({
   const [checkoutPending, setCheckoutPending] = useState(() =>
     typeof window !== 'undefined' ? Boolean(getPendingRazorpayCheckout()) : false
   );
-  const [emailInput, setEmailInput] = useState(() =>
-    typeof window !== 'undefined'
-      ? getSavedPaymentEmail() || getPendingRazorpayCheckout()?.email || ''
-      : ''
-  );
-  const [paymentIdInput, setPaymentIdInput] = useState('');
-  const [activating, setActivating] = useState(false);
-  const [checkingStatus, setCheckingStatus] = useState(false);
-  const [localError, setLocalError] = useState('');
-  const [pendingNotice, setPendingNotice] = useState('');
+  const [syncingStatus, setSyncingStatus] = useState(false);
 
   const onActivatedRef = useRef(onActivated);
   onActivatedRef.current = onActivated;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   const lastCheckTimestampRef = useRef(0);
   const inFlightCheckRef = useRef(false);
 
@@ -56,24 +40,31 @@ export function RazorpayPaymentSection({
 
     let cancelled = false;
     const runSyncCheck = (force = false) => {
-      const saved = getSavedPaymentEmail();
-      if (!saved || !isValidPaymentEmail(saved)) return;
       const now = Date.now();
       if (inFlightCheckRef.current) return;
       if (!force && now - lastCheckTimestampRef.current < 10000) return;
 
+      const hasPendingCheckout = Boolean(getPendingRazorpayCheckout());
       inFlightCheckRef.current = true;
       lastCheckTimestampRef.current = now;
-      checkAndSyncEmailDeviceLock(saved)
+      if (hasPendingCheckout) {
+        setSyncingStatus(true);
+      }
+
+      checkAndSyncDeviceStatus({ forceSync: hasPendingCheckout })
         .then((res) => {
           if (cancelled) return;
           if (res?.unlocked && onActivatedRef.current) {
-            onActivatedRef.current(
-              `Payment verified for ${saved}! Premium is now active on this single device for 28 days.`
-            );
+            setCheckoutPending(false);
+            onActivatedRef.current('Payment verified! Premium is now active on this device for 28 days.');
+          } else if (res?.deviceConflict && onErrorRef.current) {
+            onErrorRef.current(res.error || 'This payment is already activated on another device.');
           }
         })
         .finally(() => {
+          if (!cancelled) {
+            setSyncingStatus(false);
+          }
           inFlightCheckRef.current = false;
         });
     };
@@ -82,7 +73,7 @@ export function RazorpayPaymentSection({
 
     const handleResume = () => {
       if (document.visibilityState === 'hidden') return;
-      runSyncCheck(false);
+      runSyncCheck(Boolean(getPendingRazorpayCheckout()));
     };
 
     document.addEventListener('visibilitychange', handleResume);
@@ -97,140 +88,14 @@ export function RazorpayPaymentSection({
     };
   }, [usage?.premiumActive, usage?.deviceConflict]);
 
-  function handleEmailChange(event) {
-    const next = event.target.value;
-    setEmailInput(next);
-    if (localError) setLocalError('');
-    if (onError) onError('');
-  }
+  const returnPath = returnView === 'chat' ? '/learnito-ai-chat' : '/';
+  const returnUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}${returnPath}` : '';
 
-  function handleEmailBlur() {
-    const normalized = normalizeEmail(emailInput);
-    if (normalized && isValidPaymentEmail(normalized)) {
-      setSavedPaymentEmail(normalized);
-      if (!usage?.premiumActive && !usage?.deviceConflict) {
-        checkAndSyncEmailDeviceLock(normalized).then((res) => {
-          if (res?.unlocked && onActivated) {
-            onActivated(
-              `Payment verified for ${normalized}! Premium is now active on this single device for 28 days.`
-            );
-          }
-        });
-      }
-    }
-  }
-
-  function handleRazorpayClick(event) {
-    setLocalError('');
-    setPendingNotice('');
-    if (onError) onError('');
-
-    const normalizedEmail = normalizeEmail(emailInput);
-    if (!isValidPaymentEmail(normalizedEmail)) {
-      event.preventDefault();
-      setLocalError(
-        'Enter your payment email address first so your payment is saved and locked to this single device.'
-      );
-      return;
-    }
-
-    const startRes = startRazorpayCheckout({ email: normalizedEmail, returnView });
-    if (!startRes.ok) {
-      event.preventDefault();
-      setLocalError(startRes.error || '');
-      return;
-    }
-
+  function handleRazorpayClick() {
+    if (onErrorRef.current) onErrorRef.current('');
+    startRazorpayCheckout({ returnView, returnUrl });
     setCheckoutPending(true);
-  }
-
-  async function handleConfirmPaymentNow() {
-    setLocalError('');
-    setPendingNotice('');
-    if (onError) onError('');
-
-    const normalizedEmail = normalizeEmail(emailInput || usage?.pendingVerification?.email);
-    if (!isValidPaymentEmail(normalizedEmail)) {
-      setLocalError('Enter the valid email address used for your Razorpay payment.');
-      return;
-    }
-
-    const trimmedPaymentId = paymentIdInput.trim();
-    if (!isValidRazorpayPaymentId(trimmedPaymentId)) {
-      setLocalError(
-        'Enter your Razorpay Payment ID (starts with pay_, found on your Razorpay receipt/email) after finishing payment.'
-      );
-      return;
-    }
-
-    setActivating(true);
-    const res = await verifyAndActivateRazorpayPayment({
-      email: normalizedEmail,
-      paymentId: trimmedPaymentId
-    });
-    setActivating(false);
-
-    if (res.pendingVerification) {
-      setCheckoutPending(false);
-      setPaymentIdInput('');
-      setPendingNotice(
-        res.message ||
-          `Payment ID ${trimmedPaymentId} (${normalizedEmail}) submitted for verification. Premium activates on this single device once confirmed.`
-      );
-      return;
-    }
-
-    if (!res.ok) {
-      setLocalError(res.error || 'Could not verify payment.');
-      return;
-    }
-
-    setCheckoutPending(false);
-    setPaymentIdInput('');
-    setLocalError('');
-    if (onActivated) {
-      onActivated(
-        `Razorpay payment verified for ${normalizedEmail}! Premium is locked to this single device for 28 days.`
-      );
-    }
-  }
-
-  async function handleCheckVerificationStatus() {
-    setLocalError('');
-    if (onError) onError('');
-    const targetEmail = normalizeEmail(
-      emailInput || usage?.pendingVerification?.email || getSavedPaymentEmail()
-    );
-    if (!isValidPaymentEmail(targetEmail)) {
-      setLocalError('Enter your payment email address to check verification status.');
-      return;
-    }
-
-    setCheckingStatus(true);
-    const res = await checkAndSyncEmailDeviceLock(targetEmail);
-    setCheckingStatus(false);
-
-    if (res?.deviceConflict) {
-      setLocalError(
-        res.error ||
-          `Premium for ${targetEmail} is already locked to another device. Other devices cannot use it even with the same email.`
-      );
-      return;
-    }
-
-    if (res?.unlocked || res?.verified) {
-      setPendingNotice('');
-      if (onActivated) {
-        onActivated(
-          `Payment confirmed for ${targetEmail}! Premium is active on this single device for 28 days.`
-        );
-      }
-      return;
-    }
-
-    setPendingNotice(
-      `Still awaiting payment confirmation for ${targetEmail}. Once confirmed, Premium will unlock only on this single device.`
-    );
   }
 
   if (usage?.deviceConflict) {
@@ -241,9 +106,7 @@ export function RazorpayPaymentSection({
           <strong>Single-Device Limit Reached</strong>
         </div>
         <p>
-          Premium for <strong>{usage.boundEmail || 'this email'}</strong> is already locked to
-          another device (<code>{usage.boundDeviceId}</code>). Other devices cannot use this
-          license even with the same email.
+          This payment is already activated on another device. Other devices cannot use it.
         </p>
       </div>
     );
@@ -255,11 +118,7 @@ export function RazorpayPaymentSection({
         <CheckCircle2 size={17} />
         <div>
           <strong>Premium Active on this device</strong>
-          <span>
-            {usage.boundEmail
-              ? `Locked to this single device (${usage.boundEmail}) for 28 days`
-              : 'Locked to this single device for 28 days'}
-          </span>
+          <span>Unlimited notes and Learnito AI Chat enabled for 28 days</span>
         </div>
       </div>
     );
@@ -267,17 +126,12 @@ export function RazorpayPaymentSection({
 
   const isEmbeddedIframe =
     typeof window !== 'undefined' && window.self !== window.top;
-  const returnPath = returnView === 'chat' ? '/learnito-ai-chat' : '/';
-  const returnUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${returnPath}`
-      : '';
-  const validEmail = isValidPaymentEmail(emailInput) ? normalizeEmail(emailInput) : '';
-  const checkoutHref = returnUrl || validEmail
-    ? buildRazorpayCheckoutUrl(validEmail, returnUrl)
-    : RAZORPAY_PREMIUM_LINK;
-  const activePendingSubmission = usage?.pendingVerification;
-  const emailFieldId = `razorpay-payment-email-${returnView}-${compact ? 'compact' : 'full'}`;
+  const silentDeviceId = typeof window !== 'undefined' ? getOrCreateDeviceId() : '';
+  const checkoutHref =
+    returnUrl || silentDeviceId
+      ? buildRazorpayCheckoutUrl(returnUrl, silentDeviceId)
+      : RAZORPAY_PREMIUM_LINK;
+  const hasPendingBackendCheck = Boolean(usage?.pendingVerification || checkoutPending || syncingStatus);
 
   return (
     <div className={compact ? 'razorpay-payment-box compact' : 'razorpay-payment-box'}>
@@ -288,25 +142,8 @@ export function RazorpayPaymentSection({
         </span>
         <span className="razorpay-single-device-tag">
           <Smartphone size={12} />
-          1 Email · 1 Device Only
+          This Device Only · 28 Days
         </span>
-      </div>
-
-      <div className="razorpay-email-field">
-        <label className="razorpay-email-label" htmlFor={emailFieldId}>
-          <Mail size={13} />
-          Payment email (saved to lock this single device)
-        </label>
-        <input
-          id={emailFieldId}
-          type="email"
-          value={emailInput}
-          onChange={handleEmailChange}
-          onBlur={handleEmailBlur}
-          placeholder="you@example.com"
-          aria-label="Payment email address"
-          autoComplete="email"
-        />
       </div>
 
       <a
@@ -315,80 +152,18 @@ export function RazorpayPaymentSection({
         rel={isEmbeddedIframe ? 'noreferrer' : undefined}
         className="razorpay-pay-button"
         onClick={handleRazorpayClick}
-        aria-label="Pay with Razorpay to unlock Premium"
+        aria-label="Pay with Razorpay to unlock Premium on this device"
       >
         <CreditCard size={17} />
         <span>Pay with Razorpay</span>
         <ExternalLink size={15} />
       </a>
 
-      {(pendingNotice || activePendingSubmission) && (
-        <div className="razorpay-pending-notice-wrap">
-          <p className="razorpay-login-required-note" role="status">
-            {pendingNotice ||
-              `Payment ID ${activePendingSubmission.paymentId}${
-                activePendingSubmission.email ? ` (${activePendingSubmission.email})` : ''
-              } is submitted and awaiting verification. Premium unlocks only on this single device once confirmed.`}
-          </p>
-          <button
-            type="button"
-            className="razorpay-check-status-btn"
-            onClick={handleCheckVerificationStatus}
-            disabled={checkingStatus}
-          >
-            {checkingStatus ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
-            <span>Check Verification Status</span>
-          </button>
-        </div>
-      )}
-
-      <div className="razorpay-pending-card" role="region" aria-label="Razorpay payment verification">
-        <p className="razorpay-pending-title">
-          {checkoutPending
-            ? 'Finish your payment on Razorpay, then enter your Razorpay Payment ID (starts with pay_) from your receipt to lock Premium to this device:'
-            : 'Already paid on Razorpay? Enter the same email above and your Razorpay Payment ID (starts with pay_):'}
-        </p>
-        <div className="razorpay-pending-controls">
-          <input
-            type="text"
-            value={paymentIdInput}
-            onChange={(event) => {
-              setPaymentIdInput(event.target.value);
-              if (localError) setLocalError('');
-              if (onError) onError('');
-            }}
-            placeholder="Enter Razorpay Payment ID (pay_...)"
-            aria-label="Razorpay Payment ID"
-          />
-          <button
-            type="button"
-            className="razorpay-confirm-btn"
-            onClick={handleConfirmPaymentNow}
-            disabled={activating}
-          >
-            {activating ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
-            <span>Verify Payment &amp; Unlock</span>
-          </button>
-        </div>
-        {localError && (
-          <p className="limit-alert" role="alert">
-            {localError}
-          </p>
-        )}
-        {checkoutPending && (
-          <button
-            type="button"
-            className="razorpay-cancel-pending"
-            onClick={() => {
-              clearPendingRazorpayCheckout();
-              setCheckoutPending(false);
-              setLocalError('');
-            }}
-          >
-            Cancel checkout
-          </button>
-        )}
-      </div>
+      <p className="razorpay-pending-title" role={hasPendingBackendCheck ? 'status' : undefined}>
+        {hasPendingBackendCheck
+          ? 'Verifying payment for this device automatically. Return here after paying to unlock Premium.'
+          : 'Unlocks unlimited study notes and Learnito AI Chat automatically on this paid device.'}
+      </p>
     </div>
   );
 }

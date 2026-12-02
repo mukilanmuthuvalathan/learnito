@@ -17,12 +17,14 @@ import {
 import { useAuth } from './AuthContext.jsx';
 import {
   ADMIN_EMAIL,
+  adminManageDeviceLock,
   adminManagePaymentEmailLicense,
   adminUpdateUserSubscription,
   auth,
   isAdminEmail,
   isVerifiedCloudPaymentId,
   subscribeToAllUsersForAdmin,
+  subscribeToDeviceLocksForAdmin,
   subscribeToPaymentEmailsForAdmin
 } from './firebase';
 import {
@@ -131,8 +133,9 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   const [activeTab, setActiveTab] = useState('accounts'); // 'accounts' | 'devices' | 'platform'
   const [snapshot, setSnapshot] = useState(getAdminSnapshot);
 
-  // Cloud Firestore user directory & Razorpay payment-email licenses state
+  // Cloud Firestore user directory, device locks & Razorpay payment licenses state
   const [cloudUsers, setCloudUsers] = useState([]);
+  const [deviceLocks, setDeviceLocks] = useState([]);
   const [paymentLicenses, setPaymentLicenses] = useState([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [cloudError, setCloudError] = useState('');
@@ -155,6 +158,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   useEffect(() => {
     if (!authorized || !isVerifiedAdminCloud) {
       setCloudUsers([]);
+      setDeviceLocks([]);
       setPaymentLicenses([]);
       setCloudLoading(false);
       return undefined;
@@ -173,6 +177,15 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
       }
     );
 
+    const unsubscribeDeviceLocks = subscribeToDeviceLocksForAdmin(
+      (records) => {
+        setDeviceLocks(records);
+      },
+      () => {
+        // Ignore non-fatal subscription error
+      }
+    );
+
     const unsubscribeLicenses = subscribeToPaymentEmailsForAdmin(
       (records) => {
         setPaymentLicenses(records);
@@ -184,12 +197,15 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
 
     return () => {
       unsubscribeUsers();
+      unsubscribeDeviceLocks();
       unsubscribeLicenses();
     };
   }, [authorized, isVerifiedAdminCloud]);
 
   const metrics = useMemo(() => {
     const activeCloudPremium = cloudUsers.filter(isUserPremiumActive);
+    const activeDeviceLocks = deviceLocks.filter((rec) => rec.status === 'verified');
+    const pendingDeviceLocks = deviceLocks.filter((rec) => rec.status === 'pending');
     const activePaymentLicenses = paymentLicenses.filter((rec) => rec.status === 'verified');
     const pendingPaymentLicenses = paymentLicenses.filter((rec) => rec.status === 'pending');
     const pendingPayments = cloudUsers.filter((u) => Boolean(u.pendingPaymentId));
@@ -200,15 +216,15 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
     return {
       totalUsers: cloudUsers.length,
       activePremium: isVerifiedAdminCloud
-        ? activeCloudPremium.length + activePaymentLicenses.length
+        ? activeCloudPremium.length + activeDeviceLocks.length + activePaymentLicenses.length
         : localPremiumDevices,
-      pendingCount: pendingPayments.length + pendingPaymentLicenses.length,
-      razorpayCount: razorpayPremium.length + activePaymentLicenses.length,
+      pendingCount: pendingPayments.length + pendingDeviceLocks.length + pendingPaymentLicenses.length,
+      razorpayCount: razorpayPremium.length + activeDeviceLocks.length + activePaymentLicenses.length,
       codesCount: snapshot.codes.length,
       localDevicesCount: snapshot.devices.length,
       localMonthlyNotes
     };
-  }, [cloudUsers, paymentLicenses, isVerifiedAdminCloud, snapshot]);
+  }, [cloudUsers, deviceLocks, paymentLicenses, isVerifiedAdminCloud, snapshot]);
 
   const filteredUsers = useMemo(() => {
     const queryText = searchQuery.trim().toLowerCase();
@@ -307,6 +323,28 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
       }
     } catch (err) {
       setError(err?.message || 'Could not update user subscription in Firestore.');
+    } finally {
+      setBusyUid('');
+    }
+  }
+
+  async function handleDeviceLockAction(record, action) {
+    setBusyUid(`devlock:${record.deviceId}:${action}`);
+    setError('');
+    setMessage('');
+    try {
+      const res = await adminManageDeviceLock(record, action);
+      if (!res.ok) {
+        setError(res.error || 'Could not update device lock.');
+      } else {
+        setMessage(
+          action === 'approve'
+            ? `Approved 28-day Premium for device ${record.deviceId}.`
+            : `Revoked Premium for device ${record.deviceId}.`
+        );
+      }
+    } catch (err) {
+      setError(err?.message || 'Could not update device lock.');
     } finally {
       setBusyUid('');
     }
@@ -866,6 +904,117 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                     </table>
                   </div>
                 )}
+
+                <div className="admin-card-clean admin-payment-licenses-card">
+                  <div className="admin-payment-licenses-head">
+                    <div>
+                      <h2>Device-ID Premium Licenses ({RAZORPAY_PREMIUM_LINK})</h2>
+                      <p className="muted">
+                        Automatic backend device locks created silently when users pay via Razorpay.
+                        Only the paid Device ID receives Premium access.
+                      </p>
+                    </div>
+                  </div>
+                  {deviceLocks.length === 0 ? (
+                    <p className="muted">No device checkout or payment locks recorded yet.</p>
+                  ) : (
+                    <div className="admin-table-wrap">
+                      <table className="admin-users-table">
+                        <thead>
+                          <tr>
+                            <th>Device ID</th>
+                            <th>Payment &amp; Status</th>
+                            <th>Expires</th>
+                            <th className="admin-th-actions">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {deviceLocks.map((lock) => {
+                            const isBusy = busyUid.startsWith(`devlock:${lock.deviceId}:`);
+                            const isVerified = lock.status === 'verified';
+                            return (
+                              <tr key={lock.deviceId}>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="admin-copy-mono"
+                                    onClick={() => handleCopyValue(`devlock-${lock.deviceId}`, lock.deviceId)}
+                                    title="Click to copy Device ID"
+                                  >
+                                    <Smartphone size={13} />
+                                    <span>{lock.deviceId}</span>
+                                    {copiedId === `devlock-${lock.deviceId}` ? (
+                                      <Check size={13} />
+                                    ) : (
+                                      <Copy size={13} />
+                                    )}
+                                  </button>
+                                </td>
+                                <td>
+                                  <div className="admin-status-cell">
+                                    <strong
+                                      className={
+                                        isVerified
+                                          ? 'status-text-active'
+                                          : lock.status === 'rejected'
+                                            ? 'status-text-free'
+                                            : 'status-text-warn'
+                                      }
+                                    >
+                                      {isVerified
+                                        ? 'Verified Active'
+                                        : lock.status === 'rejected'
+                                          ? 'Revoked'
+                                          : lock.status === 'pending'
+                                            ? 'Pending confirmation'
+                                            : 'Checkout started'}
+                                    </strong>
+                                    <span className="admin-user-meta">
+                                      {lock.paymentId || 'No payment ID yet'}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td>
+                                  <span className="admin-user-meta tabular-nums">
+                                    {lock.premiumExpiresAt
+                                      ? formatShortDate(lock.premiumExpiresAt)
+                                      : `Updated ${formatShortDate(lock.updatedAt || lock.createdAt)}`}
+                                  </span>
+                                </td>
+                                <td className="admin-td-actions">
+                                  <div className="admin-row-actions">
+                                    {!isVerified && (
+                                      <button
+                                        type="button"
+                                        className="admin-row-btn primary"
+                                        disabled={isBusy}
+                                        onClick={() => handleDeviceLockAction(lock, 'approve')}
+                                      >
+                                        <ShieldCheck size={14} />
+                                        Approve Device
+                                      </button>
+                                    )}
+                                    {lock.status !== 'rejected' && (
+                                      <button
+                                        type="button"
+                                        className="admin-row-btn danger"
+                                        disabled={isBusy}
+                                        onClick={() => handleDeviceLockAction(lock, 'revoke')}
+                                      >
+                                        <ShieldOff size={14} />
+                                        Revoke
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
 
                 <div className="admin-card-clean admin-payment-licenses-card">
                   <div className="admin-payment-licenses-head">

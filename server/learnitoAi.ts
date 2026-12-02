@@ -93,27 +93,26 @@ export async function verifyPremiumAccessAsync(proof?: PremiumProof | null): Pro
   if (boundDeviceId && boundDeviceId !== deviceId) return false;
 
   if (verifyPremiumProof(proof)) {
-    if (email) {
-      const lockCheck = await verifyFirestoreDeviceLock({
-        email,
-        expectedDeviceId: deviceId
-      });
-      if (lockCheck.found && !lockCheck.matchesDevice) {
-        return false;
-      }
+    const lockCheck = await verifyFirestoreDeviceLock({
+      email,
+      expectedDeviceId: deviceId
+    });
+    if (lockCheck.rejected) {
+      return false;
+    }
+    if (lockCheck.found && !lockCheck.matchesDevice) {
+      return false;
     }
     return true;
   }
 
-  if (email) {
-    const adminLock = await verifyFirestoreDeviceLock({
-      email,
-      expectedDeviceId: deviceId,
-      requireAdminApproved: true
-    });
-    if (adminLock.found && adminLock.matchesDevice && adminLock.adminApproved) {
-      return true;
-    }
+  const deviceOrAdminLock = await verifyFirestoreDeviceLock({
+    email,
+    expectedDeviceId: deviceId,
+    requireAdminApproved: true
+  });
+  if (deviceOrAdminLock.found && deviceOrAdminLock.matchesDevice && deviceOrAdminLock.adminApproved) {
+    return true;
   }
 
   if (proof?.idToken && proof?.uid) {

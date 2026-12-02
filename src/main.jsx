@@ -5,7 +5,6 @@ import {
   BookOpen,
   Brain,
   CheckCircle2,
-  Copy,
   Highlighter,
   MonitorDown,
   Mail,
@@ -18,7 +17,7 @@ import {
 } from 'lucide-react';
 import './styles.css';
 import {
-  activatePremiumCode,
+  checkAndSyncDeviceStatus,
   detectRazorpayPaymentFromUrl,
   getOrCreateDeviceId,
   getPendingRazorpayCheckout,
@@ -39,7 +38,6 @@ import {
   PAGE_ROUTES,
   PRIMARY_NAV_VIEWS,
   SUPPORT_MAIL_LINK,
-  WHATSAPP_PREMIUM_LINK,
   buildRouteHref,
   getCanonicalUrl,
   getPageMeta,
@@ -216,11 +214,8 @@ function App() {
   const [activeNoteId, setActiveNoteId] = useState(null);
   const [guide, setGuide] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [deviceId, setDeviceId] = useState('');
-  const [premiumCode, setPremiumCode] = useState('');
   const [usage, setUsage] = useState({ count: 0, limit: 10, premiumActive: false });
   const [status, setStatus] = useState('Ready offline');
-  const [copied, setCopied] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -271,7 +266,7 @@ function App() {
       } else if (res.pendingVerification) {
         setMessage(
           res.message ||
-            `Payment ID ${detected.paymentId} submitted for verification. Premium activates once confirmed.`
+            'Payment received and awaiting confirmation. Premium activates automatically on this device once confirmed.'
         );
         setError('');
         setStatus('Payment verification pending');
@@ -284,10 +279,20 @@ function App() {
 
   useEffect(() => {
     loadAnalyticsWhenReady();
-    const currentDeviceId = getOrCreateDeviceId();
-    setDeviceId(currentDeviceId);
-    setUsage(getUsageStatus());
-    handlePremiumActivationLink(currentDeviceId);
+    getOrCreateDeviceId();
+    const initialUsage = getUsageStatus();
+    setUsage(initialUsage);
+
+    if (!initialUsage.premiumActive && !initialUsage.deviceConflict) {
+      checkAndSyncDeviceStatus({ forceSync: Boolean(getPendingRazorpayCheckout()) }).then((res) => {
+        setUsage(getUsageStatus());
+        if (res?.unlocked) {
+          setMessage('Payment verified! Premium is now active on this device for 28 days.');
+          setError('');
+          setStatus('Premium is activated');
+        }
+      });
+    }
 
     const loadSavedNotes = () => {
       loadStorage()
@@ -470,72 +475,6 @@ function App() {
     setSourceText('');
     setGuide(null);
     setStatus('New note ready');
-  }
-
-  function handlePremiumActivationLink(currentDeviceId) {
-    const params = new URLSearchParams(window.location.search);
-    const premiumDeviceId = params.get('premiumDevice');
-    const premiumKey = params.get('premiumKey');
-
-    if (!premiumDeviceId || !premiumKey) return;
-
-    const cleanUrl = window.location.pathname || ASSET_BASE;
-    window.history.replaceState({}, '', cleanUrl);
-
-    if (premiumDeviceId !== currentDeviceId) {
-      setError('This premium link is for another device. Copy this device ID and ask admin for a new link.');
-      setStatus('Premium link device mismatch');
-      return;
-    }
-
-    const result = activatePremiumCode(premiumKey);
-
-    if (!result.ok) {
-      setError(result.error);
-      setStatus(result.error);
-      return;
-    }
-
-    setPremiumCode('');
-    setUsage(getUsageStatus());
-    setMessage('Premium is activated on this device.');
-    setStatus('Premium is activated');
-  }
-
-  function activatePremium() {
-    setError('');
-    setMessage('');
-
-    const result = activatePremiumCode(premiumCode);
-
-    if (!result.ok) {
-      setError(result.error);
-      setStatus(result.error);
-      return;
-    }
-
-    setPremiumCode('');
-    setUsage(getUsageStatus());
-    setMessage('Premium is activated.');
-    setStatus('Premium is activated');
-  }
-
-  async function copyDeviceId() {
-    if (!deviceId) return;
-
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(deviceId);
-      } else {
-        fallbackCopy(deviceId);
-      }
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      fallbackCopy(deviceId);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    }
   }
 
   function navigate(nextView) {
@@ -828,79 +767,11 @@ function App() {
               }}
             />
 
-            <div className="first-payment-method-box" hidden aria-hidden="true">
-              <p className="payment-method-subtitle">
-                Alternative Payment Method (WhatsApp &amp; Device ID Code)
-              </p>
-              <div className="device-box">
-                <span>Your device ID</span>
-                <div>
-                  <input id="device-id" aria-label="Your device ID" readOnly value={deviceId} />
-                  <button
-                    className="copy-device-button"
-                    type="button"
-                    onClick={copyDeviceId}
-                    aria-label="Copy device ID"
-                  >
-                    <Copy size={16} />
-                    {copied ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-              </div>
-
-              <label className="field-label compact" htmlFor="premium-code">
-                Premium code
-              </label>
-              <div className="premium-form">
-                <input
-                  id="premium-code"
-                  value={premiumCode}
-                  onChange={(event) => setPremiumCode(event.target.value)}
-                  placeholder="LA-..."
-                />
-                <button type="button" onClick={activatePremium}>
-                  Activate
-                </button>
-              </div>
-
-              {!usage.premiumActive && (
-                <a
-                  className="premium-access-button secondary-whatsapp-button"
-                  href={WHATSAPP_PREMIUM_LINK}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  Access Premium via WhatsApp
-                </a>
-              )}
-            </div>
-
             <p className="sidebar-page-link-wrap">
               <PageLink view="premium" onNavigate={navigate} className="study-section-link">
                 Open full Premium details page
               </PageLink>
             </p>
-
-            {limitReached && (
-              <div className="whatsapp-payment-card" hidden aria-hidden="true">
-                <img src={`${ASSET_BASE}whatsapp-qr.jpeg`} alt="WhatsApp premium payment QR code" />
-                <h3>Free trial finished</h3>
-                <p>You used 10 free note generations this month.</p>
-                <p>
-                  Sign in with your email and pay via Razorpay above for instant activation, or scan
-                  this WhatsApp QR and send your device ID.
-                </p>
-                <a
-                  className="premium-access-button"
-                  href={WHATSAPP_PREMIUM_LINK}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  Access Premium via WhatsApp
-                </a>
-                <strong>Safe and secure Razorpay &amp; WhatsApp payment support.</strong>
-              </div>
-            )}
           </div>
 
           <div className="library-header">

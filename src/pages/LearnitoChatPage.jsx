@@ -19,9 +19,7 @@ import PageLayout, { PageLink } from './PageLayout.jsx';
 import { RazorpayPaymentSection } from '../PaymentSection.jsx';
 import { getFirebaseIdToken } from '../firebase';
 import { deleteNote, getNotes, saveNote } from '../storage.js';
-import { WHATSAPP_PREMIUM_LINK } from '../routes.js';
 import {
-  activatePremiumCode,
   getPremiumAccessProof,
   getUsageStatus
 } from '../premium.js';
@@ -265,22 +263,6 @@ export default function LearnitoChatPage({
 
   function removeAttachment(attachmentId) {
     setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
-  }
-
-  function handleUnlockSubmit(event) {
-    event.preventDefault();
-    setUnlockError('');
-    setError('');
-    const result = activatePremiumCode(unlockCode);
-    if (!result.ok) {
-      setUnlockError(result.error);
-      return;
-    }
-    const nextUsage = getUsageStatus();
-    setUsage(nextUsage);
-    if (onUsageChange) onUsageChange(nextUsage);
-    setUnlockCode('');
-    setStatusNotice('Premium activated! Learnito AI Chat is now unlocked.');
   }
 
   async function sendMessage(overridePrompt = null, overrideNotes = null) {
@@ -617,40 +599,10 @@ export default function LearnitoChatPage({
                   }}
                   onError={(err) => setUnlockError(err)}
                 />
-                <form
-                  className="chat-lock-form first-payment-method-box"
-                  onSubmit={handleUnlockSubmit}
-                  hidden
-                  aria-hidden="true"
-                >
-                  <label className="sr-only-label" htmlFor="chat-unlock-code">
-                    Premium activation code
-                  </label>
-                  <input
-                    id="chat-unlock-code"
-                    type="text"
-                    value={unlockCode}
-                    onChange={(event) => setUnlockCode(event.target.value)}
-                    placeholder="Or enter WhatsApp Premium code (LA-...)"
-                  />
-                  <button type="submit" className="chat-unlock-submit">
-                    Unlock
-                  </button>
-                </form>
                 <div className="chat-lock-links">
                   <PageLink view="premium" onNavigate={onNavigate} className="chat-lock-primary-link">
                     Open Full Premium Details
                   </PageLink>
-                  <a
-                    href={WHATSAPP_PREMIUM_LINK}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="chat-lock-secondary-link first-payment-method-box"
-                    hidden
-                    aria-hidden="true"
-                  >
-                    WhatsApp Activation
-                  </a>
                 </div>
                 {unlockError && (
                   <p className="chat-lock-error" role="alert">

@@ -108,29 +108,34 @@
     },
     "DeviceLock": {
       "title": "DeviceLock",
-      "description": "Zero-PII email-hash to single-device Premium license lock preventing any second device from reusing a paid email.",
+      "description": "Zero-PII single-device Premium license lock keyed directly by deviceId so only the paid device can use Premium.",
       "type": "object",
       "properties": {
-        "emailHash": {
+        "deviceId": {
           "type": "string",
-          "description": "SHA-256 lowercase hex digest of the normalized payer email.",
-          "minLength": 64,
-          "maxLength": 64,
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "activeDeviceId": {
-          "type": "string",
-          "description": "Single device identifier locked to this paid email.",
+          "description": "Single device identifier locked to this license.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "activeDeviceId": {
+          "type": "string",
+          "description": "Single active device identifier matching document deviceId.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "emailHash": {
+          "type": "string",
+          "description": "Optional SHA-256 lowercase hex digest of payer email when available, or empty string.",
+          "maxLength": 64,
+          "pattern": "^(|[a-f0-9]{64})$"
+        },
         "paymentId": {
           "type": "string",
-          "description": "Razorpay payment ID or admin grant reference.",
-          "minLength": 6,
+          "description": "Razorpay payment ID, admin grant reference, or empty string during checkout_started.",
           "maxLength": 128,
-          "pattern": "^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40}|LA-[a-zA-Z0-9]{6,24})$"
+          "pattern": "^(|pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40}|LA-[a-zA-Z0-9]{6,24})$"
         },
         "paymentMethod": {
           "type": "string",
@@ -139,9 +144,16 @@
           "minLength": 1,
           "maxLength": 24
         },
+        "status": {
+          "type": "string",
+          "description": "Verification lifecycle state for this device.",
+          "enum": ["checkout_started", "pending", "verified", "rejected"],
+          "minLength": 1,
+          "maxLength": 24
+        },
         "entitlementToken": {
           "type": "string",
-          "description": "Server-signed HMAC token proving verified payment for this emailHash and device.",
+          "description": "Server-signed HMAC token proving verified payment for this deviceId.",
           "maxLength": 1024
         },
         "adminApproved": {
@@ -165,10 +177,12 @@
         }
       },
       "required": [
-        "emailHash",
+        "deviceId",
         "activeDeviceId",
+        "emailHash",
         "paymentId",
         "paymentMethod",
+        "status",
         "entitlementToken",
         "adminApproved",
         "premiumExpiresAt",
@@ -178,7 +192,7 @@
     },
     "PaymentIdLock": {
       "title": "PaymentIdLock",
-      "description": "Zero-PII lock binding each Razorpay Payment ID to a single device ID.",
+      "description": "Zero-PII lock binding each Razorpay Payment ID exclusively to a single device ID.",
       "type": "object",
       "properties": {
         "paymentId": {
@@ -190,10 +204,9 @@
         },
         "emailHash": {
           "type": "string",
-          "description": "SHA-256 lowercase hex digest of the payer email.",
-          "minLength": 64,
+          "description": "Optional SHA-256 lowercase hex digest of the payer email, or empty string.",
           "maxLength": 64,
-          "pattern": "^[a-f0-9]{64}$"
+          "pattern": "^(|[a-f0-9]{64})$"
         },
         "activeDeviceId": {
           "type": "string",
@@ -332,7 +345,7 @@
     },
     "/device_locks/{lockId}": {
       "schema": "DeviceLock",
-      "description": "Zero-PII email-hash single-device Premium locks enforcing one device per paid email."
+      "description": "Zero-PII device-ID single-device Premium locks enforcing one paid device per purchase."
     },
     "/payment_id_locks/{paymentId}": {
       "schema": "PaymentIdLock",

@@ -132,10 +132,12 @@ service cloud.firestore {
 
     function isValidDeviceLock(data, lockId) {
       return data.keys().hasAll([
-          'emailHash',
+          'deviceId',
           'activeDeviceId',
+          'emailHash',
           'paymentId',
           'paymentMethod',
+          'status',
           'entitlementToken',
           'adminApproved',
           'premiumExpiresAt',
@@ -143,27 +145,41 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.keys().hasOnly([
-          'emailHash',
+          'deviceId',
           'activeDeviceId',
+          'emailHash',
           'paymentId',
           'paymentMethod',
+          'status',
           'entitlementToken',
           'adminApproved',
           'premiumExpiresAt',
           'createdAt',
           'updatedAt'
         ])
-        && isValidSha256Id(data.emailHash)
-        && data.emailHash == lockId
+        && isValidId(data.deviceId)
+        && data.deviceId != 'unbound'
+        && data.deviceId == lockId
         && isValidId(data.activeDeviceId)
-        && data.paymentId is string
-        && data.paymentId.size() >= 6
-        && data.paymentId.size() <= 128
-        && data.paymentId.matches('^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40}|LA-[a-zA-Z0-9]{6,24})$')
+        && data.activeDeviceId == lockId
+        && data.emailHash is string
+        && data.emailHash.size() <= 64
+        && data.emailHash.matches('^(|[a-f0-9]{64})$')
         && data.paymentMethod is string
         && data.paymentMethod.size() >= 1
         && data.paymentMethod.size() <= 24
         && (data.paymentMethod == 'razorpay' || data.paymentMethod == 'whatsapp')
+        && data.status is string
+        && data.status.size() >= 1
+        && data.status.size() <= 24
+        && (data.status == 'checkout_started' || data.status == 'pending' || data.status == 'verified' || data.status == 'rejected')
+        && data.paymentId is string
+        && data.paymentId.size() <= 128
+        && (
+          (data.status == 'checkout_started' && data.paymentId == '')
+          || (data.status == 'rejected' && (data.paymentId == '' || data.paymentId.matches('^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40}|LA-[a-zA-Z0-9]{6,24})$')))
+          || (data.paymentId.size() >= 6 && data.paymentId.matches('^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40}|LA-[a-zA-Z0-9]{6,24})$'))
+        )
         && data.entitlementToken is string
         && data.entitlementToken.size() <= 1024
         && data.adminApproved is bool
@@ -196,8 +212,11 @@ service cloud.firestore {
         ])
         && isValidPaymentDocId(data.paymentId)
         && data.paymentId == paymentId
-        && isValidSha256Id(data.emailHash)
+        && data.emailHash is string
+        && data.emailHash.size() <= 64
+        && data.emailHash.matches('^(|[a-f0-9]{64})$')
         && isValidId(data.activeDeviceId)
+        && data.activeDeviceId != 'unbound'
         && data.entitlementToken is string
         && data.entitlementToken.size() <= 1024
         && data.adminApproved is bool
@@ -325,37 +344,50 @@ service cloud.firestore {
     }
 
     match /device_locks/{lockId} {
-      allow get: if isValidSha256Id(lockId);
+      allow get: if isValidId(lockId) && lockId != 'unbound';
       allow list: if isAdmin();
 
-      allow create: if isValidSha256Id(lockId)
+      allow create: if isValidId(lockId)
+        && lockId != 'unbound'
         && isValidDeviceLock(incoming(), lockId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
           isAdmin()
           || (incoming().adminApproved == false
-            && incoming().activeDeviceId != 'unbound'
-            && isValidEntitlementToken(incoming().entitlementToken))
+            && (incoming().status == 'checkout_started'
+              || incoming().status == 'pending'
+              || (incoming().status == 'verified' && isValidEntitlementToken(incoming().entitlementToken))))
         );
 
-      allow update: if isAdmin()
-        && isValidSha256Id(lockId)
+      allow update: if isValidId(lockId)
+        && lockId != 'unbound'
         && isValidDeviceLock(incoming(), lockId)
-        && incoming().emailHash == existing().emailHash
+        && incoming().deviceId == existing().deviceId
+        && incoming().activeDeviceId == existing().activeDeviceId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (existing().status != 'verified'
+            && existing().status != 'rejected'
+            && incoming().adminApproved == false
+            && (incoming().status == 'checkout_started'
+              || incoming().status == 'pending'
+              || (incoming().status == 'verified' && isValidEntitlementToken(incoming().entitlementToken))))
+        )
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'activeDeviceId',
+          'emailHash',
           'paymentId',
           'paymentMethod',
+          'status',
           'entitlementToken',
           'adminApproved',
           'premiumExpiresAt',
           'updatedAt'
         ]);
 
-      allow delete: if isValidSha256Id(lockId) && isAdmin();
+      allow delete: if isValidId(lockId) && isAdmin();
     }
 
     match /payment_id_locks/{paymentId} {

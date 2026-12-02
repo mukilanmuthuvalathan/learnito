@@ -33,10 +33,10 @@
    - `createdAt` & `updatedAt`: server timestamps (`request.time`), with `createdAt` immutable on `update`.
 5. **Single-Device Lock Invariant**:
    - When `existing().premiumActive == true` and `incoming().premiumActive == true`, non-admin owners can only keep `incoming().activeDeviceId == existing().activeDeviceId` (or claim an admin-reset `existing().activeDeviceId == 'unbound'` lock once with a real device ID).
-6. **Separate Payment Email & Device Lock Collections**:
-   - `/device_locks/{lockId}` (`lockId` = 64-char SHA-256 hex of lowercase email): Zero PII (`emailHash`, `activeDeviceId`, `paymentId`, `paymentMethod`, `entitlementToken`, `adminApproved`, `premiumExpiresAt`, `createdAt`, `updatedAt`). Write-once by server/verified flow (`adminApproved == false`) or `isAdmin()`; non-admins cannot update or delete once locked to a device; `allow list: if isAdmin();`.
-   - `/payment_id_locks/{paymentId}` (`^pay_[A-Za-z0-9]{10,40}$` or `admin_...`): Zero PII; binds each Razorpay Payment ID to a single `activeDeviceId`; non-admins cannot update or delete; `allow list: if isAdmin();`.
-   - `/payment_emails/{paymentId}`: Stores payer `email`, `emailHash`, `paymentId`, `activeDeviceId`, `status`, `adminApproved`, `premiumExpiresAt`, `createdAt`, `updatedAt`. Strict PII isolation: `allow get, list, update, delete: if isAdmin();`.
+6. **Device-ID Single-Device & Payment Lock Collections**:
+   - `/device_locks/{lockId}` (`lockId` = single `deviceId`, Zero-PII): Tracks `deviceId`, `activeDeviceId`, `emailHash`, `paymentId`, `paymentMethod`, `status` (`checkout_started | pending | verified | rejected`), `entitlementToken`, `adminApproved`, `premiumExpiresAt`, `createdAt`, `updatedAt`. Non-admins cannot set `adminApproved: true` or overwrite `verified`/`rejected` terminal states; `allow list: if isAdmin();`.
+   - `/payment_id_locks/{paymentId}` (`^pay_[A-Za-z0-9]{10,40}$` or `admin_...`): Zero PII; binds each Razorpay Payment ID to a single `activeDeviceId` (`emailHash` optional empty string); non-admins cannot update or delete; `allow list: if isAdmin();`.
+   - `/payment_emails/{paymentId}`: Stores optional payer `email`, `emailHash`, `paymentId`, `activeDeviceId`, `status`, `adminApproved`, `premiumExpiresAt`, `createdAt`, `updatedAt`. Strict PII isolation: `allow get, list, update, delete: if isAdmin();`.
 
 ## 2. The "Dirty Dozen" Payloads
 1. **Unauthenticated Profile Creation**: `auth = null`, creating `/users/user_1` -> `PERMISSION_DENIED`.

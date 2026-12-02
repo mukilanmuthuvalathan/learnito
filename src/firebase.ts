@@ -682,6 +682,70 @@ export async function hashEmailSha256Browser(email?: string | null): Promise<str
   return '';
 }
 
+export interface DeviceLockAdminRecord {
+  deviceId: string;
+  activeDeviceId: string;
+  emailHash: string;
+  paymentId: string;
+  paymentMethod: PaymentMethodType;
+  status: 'checkout_started' | 'pending' | 'verified' | 'rejected';
+  adminApproved: boolean;
+  entitlementToken: string;
+  premiumExpiresAt: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export async function checkDeviceLockByIdInFirestore(deviceId?: string | null): Promise<{
+  found: boolean;
+  activeDeviceId: string;
+  paymentId: string;
+  status: 'checkout_started' | 'pending' | 'verified' | 'rejected';
+  adminApproved: boolean;
+  entitlementToken: string;
+  premiumExpiresAt: string;
+}> {
+  const cleanDeviceId = sanitizeDeviceIdForRules(deviceId);
+  const empty = {
+    found: false,
+    activeDeviceId: '',
+    paymentId: '',
+    status: 'checkout_started' as const,
+    adminApproved: false,
+    entitlementToken: '',
+    premiumExpiresAt: ''
+  };
+  if (!cleanDeviceId || cleanDeviceId === 'unbound') return empty;
+  try {
+    const lockRef = doc(db, 'device_locks', cleanDeviceId);
+    const snap = await getDoc(lockRef);
+    if (!snap.exists()) return empty;
+    const data = snap.data();
+    const expStr = String(data.premiumExpiresAt || '').trim();
+    const expMs = expStr ? Date.parse(expStr) : 0;
+    if (expMs && expMs <= Date.now()) return empty;
+    const rawStatus = String(data.status || 'pending');
+    const status =
+      rawStatus === 'checkout_started' ||
+      rawStatus === 'pending' ||
+      rawStatus === 'verified' ||
+      rawStatus === 'rejected'
+        ? rawStatus
+        : 'pending';
+    return {
+      found: true,
+      activeDeviceId: sanitizeDeviceIdForRules(data.activeDeviceId || cleanDeviceId),
+      paymentId: String(data.paymentId || ''),
+      status,
+      adminApproved: Boolean(data.adminApproved),
+      entitlementToken: String(data.entitlementToken || ''),
+      premiumExpiresAt: expStr
+    };
+  } catch {
+    return empty;
+  }
+}
+
 export async function checkDeviceLockInFirestore(email?: string | null): Promise<{
   found: boolean;
   activeDeviceId: string;
@@ -744,6 +808,166 @@ export async function checkDeviceLockInFirestore(email?: string | null): Promise
       entitlementToken: '',
       premiumExpiresAt: ''
     };
+  }
+}
+
+export function subscribeToDeviceLocksForAdmin(
+  onRecords: (records: DeviceLockAdminRecord[]) => void,
+  onError?: (err: Error) => void
+) {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
+    onRecords([]);
+    return () => {};
+  }
+
+  const q = query(collection(db, 'device_locks'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const toMillis = (val: unknown): number => {
+        if (!val) return 0;
+        if (typeof val === 'object' && typeof (val as { toMillis?: () => number }).toMillis === 'function') {
+          return (val as { toMillis: () => number }).toMillis();
+        }
+        const parsed = Date.parse(String(val));
+        return Number.isNaN(parsed) ? 0 : parsed;
+      };
+
+      const rows: DeviceLockAdminRecord[] = snapshot.docs
+        .map((item) => {
+          const data = item.data();
+          const st = String(data.status || 'pending');
+          const status: DeviceLockAdminRecord['status'] =
+            st === 'checkout_started' || st === 'pending' || st === 'verified' || st === 'rejected'
+              ? st
+              : data.adminApproved || data.entitlementToken
+                ? 'verified'
+                : 'pending';
+          return {
+            deviceId: sanitizeDeviceIdForRules(data.deviceId || data.activeDeviceId || item.id),
+            activeDeviceId: sanitizeDeviceIdForRules(data.activeDeviceId || data.deviceId || item.id),
+            emailHash: String(data.emailHash || ''),
+            paymentId: String(data.paymentId || ''),
+            paymentMethod: (data.paymentMethod === 'whatsapp' ? 'whatsapp' : 'razorpay') as PaymentMethodType,
+            status,
+            adminApproved: Boolean(data.adminApproved),
+            entitlementToken: String(data.entitlementToken || ''),
+            premiumExpiresAt: String(data.premiumExpiresAt || ''),
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt
+          };
+        })
+        .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
+      onRecords(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'device_locks');
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+
+export async function adminManageDeviceLock(
+  record: DeviceLockAdminRecord,
+  action: 'approve' | 'revoke'
+): Promise<{ ok: boolean; error?: string }> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
+    return {
+      ok: false,
+      error: `Please sign in with the verified Admin email (${ADMIN_EMAIL}) to manage device licenses.`
+    };
+  }
+
+  const targetDeviceId = sanitizeDeviceIdForRules(record.deviceId || record.activeDeviceId);
+  if (!targetDeviceId || targetDeviceId === 'unbound') {
+    return { ok: false, error: 'Missing valid Device ID.' };
+  }
+
+  const now = Date.now();
+  const expiresIso = new Date(now + ADMIN_PREMIUM_DURATION_MS).toISOString();
+  const resolvedPaymentId = isVerifiedCloudPaymentId(record.paymentId, record.paymentMethod)
+    ? String(record.paymentId).trim()
+    : `admin_${now.toString(36)}`;
+
+  try {
+    const lockRef = doc(db, 'device_locks', targetDeviceId);
+    const lockSnap = await getDoc(lockRef);
+
+    if (action === 'approve') {
+      if (lockSnap.exists()) {
+        await updateDoc(lockRef, {
+          emailHash: record.emailHash || '',
+          paymentId: resolvedPaymentId,
+          paymentMethod: 'razorpay',
+          status: 'verified',
+          adminApproved: true,
+          entitlementToken: record.entitlementToken || '',
+          premiumExpiresAt: expiresIso,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(lockRef, {
+          deviceId: targetDeviceId,
+          activeDeviceId: targetDeviceId,
+          emailHash: record.emailHash || '',
+          paymentId: resolvedPaymentId,
+          paymentMethod: 'razorpay',
+          status: 'verified',
+          adminApproved: true,
+          entitlementToken: record.entitlementToken || '',
+          premiumExpiresAt: expiresIso,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+
+      if (/^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40})$/.test(resolvedPaymentId)) {
+        const idLockRef = doc(db, 'payment_id_locks', resolvedPaymentId);
+        const idLockSnap = await getDoc(idLockRef).catch(() => null);
+        if (idLockSnap && idLockSnap.exists()) {
+          await updateDoc(idLockRef, {
+            activeDeviceId: targetDeviceId,
+            adminApproved: true,
+            entitlementToken: record.entitlementToken || '',
+            premiumExpiresAt: expiresIso,
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        } else {
+          await setDoc(idLockRef, {
+            paymentId: resolvedPaymentId,
+            emailHash: record.emailHash || '',
+            activeDeviceId: targetDeviceId,
+            entitlementToken: record.entitlementToken || '',
+            adminApproved: true,
+            premiumExpiresAt: expiresIso,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        }
+      }
+
+      return { ok: true };
+    }
+
+    if (lockSnap.exists()) {
+      await updateDoc(lockRef, {
+        status: 'rejected',
+        adminApproved: false,
+        premiumExpiresAt: '',
+        updatedAt: serverTimestamp()
+      });
+    }
+    if (record.paymentId) {
+      await deleteDoc(doc(db, 'payment_id_locks', record.paymentId)).catch(() => {});
+    }
+    return { ok: true };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `device_locks/${targetDeviceId}`);
   }
 }
 

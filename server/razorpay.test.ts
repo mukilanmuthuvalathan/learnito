@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  handleRazorpayWebhookRequest,
   hashEmailSha256,
   signPremiumToken,
   verifyFirestoreCloudPremium,
@@ -12,19 +13,34 @@ import {
 
 const offlineNotFoundFetch: typeof fetch = async () => new Response('Not Found', { status: 404 });
 
-test('verifyRazorpayPaymentRequest works without login email and rejects invalid device ID or missing/invalid payment IDs', async () => {
-  const noEmailPending = await verifyRazorpayPaymentRequest(
+test('verifyRazorpayPaymentRequest rejects invalid deviceId or missing/invalid paymentIds and sets pending status when Razorpay credentials are missing', async () => {
+  let committedPayload: Record<string, unknown> | null = null;
+  const mockFetch: typeof fetch = async (url, init) => {
+    const targetUrl = String(url);
+    if (targetUrl.includes(':commit') && init?.body) {
+      committedPayload = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
+    }
+    return new Response('Not Found', { status: 404 });
+  };
+
+  const pendingRes = await verifyRazorpayPaymentRequest(
     {
-      email: '',
       deviceId: 'dev-1',
-      paymentId: 'pay_Abcdef123456',
-      skipFirestoreLookup: true
+      paymentId: 'pay_Abcdef123456'
     },
     { GEMINI_API_KEY: 'test-secret' },
-    offlineNotFoundFetch
+    mockFetch
   );
-  assert.equal(noEmailPending.status, 202);
-  assert.equal(noEmailPending.pendingVerification, true);
+  assert.equal(pendingRes.status, 202);
+  assert.equal(pendingRes.ok, false);
+  assert.equal(pendingRes.verified, false);
+  assert.equal(pendingRes.pendingVerification, true);
+  assert.equal(pendingRes.entitlementToken, undefined);
+  assert.ok(committedPayload);
+  const writes = (committedPayload as { writes: Array<Record<string, unknown>> }).writes;
+  assert.equal(writes.length, 1);
+  assert.ok(String((writes[0].update as { name: string }).name).endsWith('/device_locks/dev-1'));
 
   const badDeviceId = await verifyRazorpayPaymentRequest({
     deviceId: '',
@@ -48,40 +64,33 @@ test('verifyRazorpayPaymentRequest works without login email and rejects invalid
   assert.equal(emptyPaymentId.status, 400);
 });
 
-test('verifyRazorpayPaymentRequest saves payer email when pending and never grants Premium when Razorpay API credentials are unconfigured', async () => {
-  let committedPayload: Record<string, unknown> | null = null;
-  const mockFetch: typeof fetch = async (url, init) => {
-    const targetUrl = String(url);
-    if (targetUrl.includes(':commit') && init?.body) {
-      committedPayload = JSON.parse(String(init.body)) as Record<string, unknown>;
-      return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
-    }
-    return new Response('Not Found', { status: 404 });
-  };
-
+test('start_checkout registers silent checkout_started in backend without granting Premium', async () => {
+  let committedWrites: Array<Record<string, unknown>> = [];
   const res = await verifyRazorpayPaymentRequest(
-    {
-      email: 'PayerOne@gmail.com',
-      deviceId: 'dev-1',
-      paymentId: 'pay_Abcdef123456'
-    },
+    { action: 'start_checkout', deviceId: 'dev-checkout-1' },
     { GEMINI_API_KEY: 'test-secret' },
-    mockFetch
+    async (url, init) => {
+      if (String(url).includes(':commit') && init?.body) {
+        const parsed = JSON.parse(String(init.body)) as { writes: Array<Record<string, unknown>> };
+        committedWrites = parsed.writes;
+        return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }
   );
 
-  assert.equal(res.status, 202);
-  assert.equal(res.ok, false);
+  assert.equal(res.status, 200);
+  assert.equal(res.ok, true);
   assert.equal(res.verified, false);
-  assert.equal(res.pendingVerification, true);
-  assert.equal(res.payerEmail, 'payerone@gmail.com');
-  assert.equal(res.entitlementToken, undefined);
-  assert.ok(committedPayload);
-  const writes = (committedPayload as { writes: Array<Record<string, unknown>> }).writes;
-  assert.equal(writes.length, 1);
-  assert.ok(String((writes[0].update as { name: string }).name).endsWith('/payment_emails/pay_Abcdef123456'));
+  assert.equal(res.checkoutStarted, true);
+  assert.equal(committedWrites.length, 1);
+  assert.ok(String((committedWrites[0].update as { name: string }).name).endsWith('/device_locks/dev-checkout-1'));
+  const fields = (committedWrites[0].update as { fields: Record<string, { stringValue?: string; booleanValue?: boolean }> }).fields;
+  assert.equal(fields.status.stringValue, 'checkout_started');
+  assert.equal(fields.adminApproved.booleanValue, false);
 });
 
-test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, commits email+device locks, and blocks email mismatch or unpaid states', async () => {
+test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, binds device_locks + payment_id_locks, and blocks unpaid/mismatched attempts', async () => {
   const env = {
     RAZORPAY_KEY_ID: 'rzp_test_123',
     RAZORPAY_KEY_SECRET: 'rzp_secret_456',
@@ -106,34 +115,33 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
   assert.equal(failedRes.verified, false);
   assert.equal(failedRes.status, 402);
 
-  // Mismatched submitted email vs Razorpay payment email -> blocked (403)
-  const mismatchedEmailRes = await verifyRazorpayPaymentRequest(
+  // Payment created for another deviceId -> blocked (403)
+  const wrongDeviceNoteRes = await verifyRazorpayPaymentRequest(
     {
-      email: 'intruder@gmail.com',
-      deviceId: 'dev-1',
-      paymentId: 'pay_EmailCheck123',
+      deviceId: 'dev-2',
+      paymentId: 'pay_OwnedByDev1',
       skipFirestoreLookup: true
     },
     env,
     async () =>
       new Response(
         JSON.stringify({
-          id: 'pay_EmailCheck123',
+          id: 'pay_OwnedByDev1',
           status: 'captured',
           amount: 9900,
-          email: 'realbuyer@gmail.com'
+          notes: { device_id: 'dev-1' }
         }),
         { status: 200 }
       )
   );
-  assert.equal(mismatchedEmailRes.ok, false);
-  assert.equal(mismatchedEmailRes.status, 403);
+  assert.equal(wrongDeviceNoteRes.ok, false);
+  assert.equal(wrongDeviceNoteRes.deviceConflict, true);
+  assert.equal(wrongDeviceNoteRes.status, 403);
 
-  // Captured payment saves payer email + binds single device + commits payment_emails, device_locks, payment_id_locks
+  // Captured payment without requiring user email -> locks device_locks/{deviceId} + payment_id_locks/{paymentId}
   let verifiedCommitWrites: Array<Record<string, unknown>> = [];
   const separateCheckoutRes = await verifyRazorpayPaymentRequest(
     {
-      email: 'payer-receipt@gmail.com',
       deviceId: 'dev-1',
       paymentId: 'pay_GuestCheckout123'
     },
@@ -153,7 +161,7 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
           id: 'pay_GuestCheckout123',
           status: 'captured',
           amount: 9900,
-          email: 'payer-receipt@gmail.com'
+          notes: { device_id: 'dev-1' }
         }),
         { status: 200 }
       );
@@ -162,20 +170,22 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
   assert.equal(separateCheckoutRes.ok, true);
   assert.equal(separateCheckoutRes.verified, true);
   assert.equal(separateCheckoutRes.status, 200);
-  assert.equal(separateCheckoutRes.payerEmail, 'payer-receipt@gmail.com');
-  assert.equal(verifiedCommitWrites.length, 3);
+  assert.equal(verifiedCommitWrites.length, 2);
+  assert.ok(String((verifiedCommitWrites[0].update as { name: string }).name).endsWith('/device_locks/dev-1'));
+  assert.ok(String((verifiedCommitWrites[1].update as { name: string }).name).endsWith('/payment_id_locks/pay_GuestCheckout123'));
+
   const separateToken = verifyPremiumToken(separateCheckoutRes.entitlementToken, 'dev-1', env);
   assert.ok(separateToken);
   assert.equal(separateToken.paymentId, 'pay_GuestCheckout123');
-  assert.equal(separateToken.email, 'payer-receipt@gmail.com');
+  assert.equal(separateToken.deviceId, 'dev-1');
 
-  // Invalid signature -> blocked (403)
+  // Invalid link signature -> blocked (403)
   const badSigRes = await verifyRazorpayPaymentRequest(
     {
       deviceId: 'dev-1',
       paymentId: 'pay_Captured123456',
       paymentLinkId: 'plink_1',
-      paymentLinkReferenceId: 'ref_1',
+      paymentLinkReferenceId: 'dev-1',
       paymentLinkStatus: 'paid',
       signature: 'bad-signature',
       skipFirestoreLookup: true
@@ -186,8 +196,7 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
         JSON.stringify({
           id: 'pay_Captured123456',
           status: 'captured',
-          amount: 9900,
-          email: 'student@gmail.com'
+          amount: 9900
         }),
         { status: 200 }
       )
@@ -198,7 +207,7 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
   // Authentic captured payment with matching signature -> unlocked with signed device token
   const validSig = crypto
     .createHmac('sha256', env.RAZORPAY_KEY_SECRET)
-    .update('plink_1|ref_1|paid|pay_Captured123456')
+    .update('plink_1|dev-1|paid|pay_Captured123456')
     .digest('hex');
 
   const okRes = await verifyRazorpayPaymentRequest(
@@ -206,7 +215,7 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
       deviceId: 'dev-1',
       paymentId: 'pay_Captured123456',
       paymentLinkId: 'plink_1',
-      paymentLinkReferenceId: 'ref_1',
+      paymentLinkReferenceId: 'dev-1',
       paymentLinkStatus: 'paid',
       signature: validSig,
       skipFirestoreLookup: true
@@ -217,8 +226,7 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
         JSON.stringify({
           id: 'pay_Captured123456',
           status: 'captured',
-          amount: 9900,
-          email: 'student@gmail.com'
+          amount: 9900
         }),
         { status: 200 }
       )
@@ -229,18 +237,13 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
   assert.equal(okRes.verified, true);
   assert.ok(okRes.entitlementToken);
 
-  const verifiedToken = verifyPremiumToken(okRes.entitlementToken, 'dev-1', env);
-  assert.ok(verifiedToken);
-  assert.equal(verifiedToken.email, 'student@gmail.com');
-  assert.equal(verifiedToken.paymentId, 'pay_Captured123456');
-
   // Cross-device token usage is rejected
   assert.equal(verifyPremiumToken(okRes.entitlementToken, 'dev-other', env), null);
 
   // Expired token is rejected
   const expired = signPremiumToken(
     {
-      email: 'student@gmail.com',
+      email: '',
       uid: '',
       deviceId: 'dev-1',
       paymentId: 'pay_Captured123456',
@@ -251,18 +254,16 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API, 
   assert.equal(verifyPremiumToken(expired, 'dev-1', env), null);
 });
 
-test('Single-device email lock blocks second device even with the exact same paid email and ignores forged unapproved locks', async () => {
+test('check_device reconciles recent Razorpay payments by deviceId, respects device_locks, and blocks second device reusing a locked paymentId', async () => {
   const env = {
     RAZORPAY_KEY_ID: 'rzp_test_123',
     RAZORPAY_KEY_SECRET: 'rzp_secret_456',
     PREMIUM_TOKEN_SECRET: 'token-signing-secret'
   };
   const futureIso = new Date(Date.now() + 86400000).toISOString();
-  const payerEmail = 'paidstudent@gmail.com';
-  const emailHash = hashEmailSha256(payerEmail);
   const validTokenForDev1 = signPremiumToken(
     {
-      email: payerEmail,
+      email: '',
       uid: '',
       deviceId: 'dev-1',
       paymentId: 'pay_PaidOnce123456',
@@ -272,14 +273,16 @@ test('Single-device email lock blocks second device even with the exact same pai
   );
 
   const lockFetch: typeof fetch = async (url) => {
-    if (String(url).includes(`/device_locks/${emailHash}`)) {
+    const targetUrl = String(url);
+    if (targetUrl.includes('/device_locks/dev-1')) {
       return new Response(
         JSON.stringify({
           fields: {
-            emailHash: { stringValue: emailHash },
+            deviceId: { stringValue: 'dev-1' },
             activeDeviceId: { stringValue: 'dev-1' },
             paymentId: { stringValue: 'pay_PaidOnce123456' },
             paymentMethod: { stringValue: 'razorpay' },
+            status: { stringValue: 'verified' },
             entitlementToken: { stringValue: validTokenForDev1 },
             adminApproved: { booleanValue: false },
             premiumExpiresAt: { stringValue: futureIso }
@@ -288,52 +291,89 @@ test('Single-device email lock blocks second device even with the exact same pai
         { status: 200 }
       );
     }
+    if (targetUrl.includes('/payment_id_locks/pay_PaidOnce123456')) {
+      return new Response(
+        JSON.stringify({
+          fields: {
+            paymentId: { stringValue: 'pay_PaidOnce123456' },
+            activeDeviceId: { stringValue: 'dev-1' },
+            entitlementToken: { stringValue: validTokenForDev1 },
+            adminApproved: { booleanValue: false },
+            premiumExpiresAt: { stringValue: futureIso }
+          }
+        }),
+        { status: 200 }
+      );
+    }
+    if (targetUrl.includes('api.razorpay.com/v1/payments?')) {
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 'pay_Reconciled9876',
+              status: 'captured',
+              amount: 9900,
+              notes: { device_id: 'dev-mobile-upi' }
+            }
+          ]
+        }),
+        { status: 200 }
+      );
+    }
     return new Response('Not Found', { status: 404 });
   };
 
-  // Same device checking same email -> unlocked (200)
-  const sameDeviceCheck = await verifyRazorpayPaymentRequest(
-    { action: 'check', email: payerEmail, deviceId: 'dev-1' },
+  // Same device checking by deviceId -> unlocked automatically (200)
+  const dev1Check = await verifyRazorpayPaymentRequest(
+    { action: 'check_device', deviceId: 'dev-1' },
     env,
     lockFetch
   );
-  assert.equal(sameDeviceCheck.status, 200);
-  assert.equal(sameDeviceCheck.verified, true);
-  assert.equal(sameDeviceCheck.deviceConflict, false);
+  assert.equal(dev1Check.status, 200);
+  assert.equal(dev1Check.verified, true);
+  assert.ok(dev1Check.entitlementToken);
 
-  // Second device checking with EXACT SAME email -> blocked (403 deviceConflict)
-  const secondDeviceCheck = await verifyRazorpayPaymentRequest(
-    { action: 'check', email: payerEmail, deviceId: 'dev-2' },
+  // Other unpaid device checking by deviceId -> remains free (verified: false)
+  const dev2Check = await verifyRazorpayPaymentRequest(
+    { action: 'check_device', deviceId: 'dev-unpaid-2' },
     env,
     lockFetch
   );
-  assert.equal(secondDeviceCheck.status, 403);
-  assert.equal(secondDeviceCheck.ok, false);
-  assert.equal(secondDeviceCheck.verified, false);
-  assert.equal(secondDeviceCheck.deviceConflict, true);
-  assert.equal(secondDeviceCheck.boundDeviceId, 'dev-1');
+  assert.equal(dev2Check.status, 200);
+  assert.equal(dev2Check.verified, false);
 
-  // Second device attempting verify with same email -> blocked (403 deviceConflict) BEFORE Razorpay call
-  const secondDeviceVerify = await verifyRazorpayPaymentRequest(
-    { email: payerEmail, deviceId: 'dev-2', paymentId: 'pay_AnotherTry999' },
+  // Mobile UPI return without redirect params: backend auto-matches captured payment via notes.device_id
+  const mobileReconcileCheck = await verifyRazorpayPaymentRequest(
+    { action: 'check_device', deviceId: 'dev-mobile-upi', forceSync: true },
     env,
     lockFetch
   );
-  assert.equal(secondDeviceVerify.status, 403);
-  assert.equal(secondDeviceVerify.deviceConflict, true);
-  assert.equal(secondDeviceVerify.boundDeviceId, 'dev-1');
+  assert.equal(mobileReconcileCheck.status, 200);
+  assert.equal(mobileReconcileCheck.verified, true);
+  assert.equal(mobileReconcileCheck.paymentId, 'pay_Reconciled9876');
 
-  // Forged lock (adminApproved: false and invalid HMAC token) is ignored so attacker cannot DoS victim
+  // Second device attempting to reuse dev-1's paymentId -> strictly blocked (403)
+  const reuseAttempt = await verifyRazorpayPaymentRequest(
+    { deviceId: 'dev-2', paymentId: 'pay_PaidOnce123456' },
+    env,
+    lockFetch
+  );
+  assert.equal(reuseAttempt.status, 403);
+  assert.equal(reuseAttempt.ok, false);
+  assert.equal(reuseAttempt.deviceConflict, true);
+
+  // Forged lock (adminApproved: false and invalid HMAC token) is ignored
   const forgedLockCheck = await verifyRazorpayPaymentRequest(
-    { action: 'check', email: payerEmail, deviceId: 'dev-victim' },
+    { action: 'check_device', deviceId: 'dev-victim', syncRazorpay: false },
     env,
     async () =>
       new Response(
         JSON.stringify({
           fields: {
-            emailHash: { stringValue: emailHash },
-            activeDeviceId: { stringValue: 'dev-attacker' },
+            deviceId: { stringValue: 'dev-victim' },
+            activeDeviceId: { stringValue: 'dev-victim' },
             paymentId: { stringValue: 'pay_Forged123456' },
+            status: { stringValue: 'verified' },
             entitlementToken: { stringValue: 'forged.invalid.token' },
             adminApproved: { booleanValue: false },
             premiumExpiresAt: { stringValue: futureIso }
@@ -343,45 +383,91 @@ test('Single-device email lock blocks second device even with the exact same pai
       )
   );
   assert.equal(forgedLockCheck.status, 200);
-  assert.equal(forgedLockCheck.deviceConflict, false);
   assert.equal(forgedLockCheck.verified, false);
 
-  // Admin-approved lock grants on bound device and blocks all others in verifyFirestoreDeviceLock
-  const adminLockFetch: typeof fetch = async () =>
-    new Response(
-      JSON.stringify({
-        fields: {
-          emailHash: { stringValue: emailHash },
-          activeDeviceId: { stringValue: 'dev-1' },
-          paymentId: { stringValue: 'pay_AdminApproved1' },
-          entitlementToken: { stringValue: '' },
-          adminApproved: { booleanValue: true },
-          premiumExpiresAt: { stringValue: futureIso }
-        }
-      }),
-      { status: 200 }
-    );
-
-  const lockMatch = await verifyFirestoreDeviceLock({
-    email: payerEmail,
+  // Verify Firestore device lock helper accepts adminApproved device-1 and rejects revoked device
+  const adminLock = await verifyFirestoreDeviceLock({
     expectedDeviceId: 'dev-1',
     requireAdminApproved: true,
     env,
-    fetchFn: adminLockFetch
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify({
+          fields: {
+            deviceId: { stringValue: 'dev-1' },
+            activeDeviceId: { stringValue: 'dev-1' },
+            paymentId: { stringValue: 'pay_AdminApproved1' },
+            status: { stringValue: 'verified' },
+            entitlementToken: { stringValue: '' },
+            adminApproved: { booleanValue: true },
+            premiumExpiresAt: { stringValue: futureIso }
+          }
+        }),
+        { status: 200 }
+      )
   });
-  assert.equal(lockMatch.found, true);
-  assert.equal(lockMatch.matchesDevice, true);
+  assert.equal(adminLock.found, true);
+  assert.equal(adminLock.matchesDevice, true);
+  assert.equal(adminLock.adminApproved, true);
 
-  const lockMismatch = await verifyFirestoreDeviceLock({
-    email: payerEmail,
-    expectedDeviceId: 'dev-2',
-    requireAdminApproved: true,
-    env,
-    fetchFn: adminLockFetch
+  // Legacy email-hash test preserved for backwards safety
+  const emailHash = hashEmailSha256('paid@gmail.com');
+  assert.equal(emailHash.length, 64);
+});
+
+test('handleRazorpayWebhookRequest validates signature and silently activates paid deviceId in backend', async () => {
+  const env = {
+    RAZORPAY_WEBHOOK_SECRET: 'whsec_test_secret_123',
+    PREMIUM_TOKEN_SECRET: 'token-signing-secret'
+  };
+
+  const payloadBody = JSON.stringify({
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: 'pay_Webhook998877',
+          status: 'captured',
+          amount: 9900,
+          notes: { device_id: 'dev-phone-99' }
+        }
+      }
+    }
   });
-  assert.equal(lockMismatch.found, true);
-  assert.equal(lockMismatch.matchesDevice, false);
-  assert.equal(lockMismatch.boundDeviceId, 'dev-1');
+
+  // Invalid signature rejected (401)
+  const badRes = await handleRazorpayWebhookRequest(
+    { rawBody: payloadBody, signature: 'wrong-sig', skipFirestoreLookup: true },
+    env,
+    offlineNotFoundFetch
+  );
+  assert.equal(badRes.status, 401);
+  assert.equal(badRes.verified, false);
+
+  // Valid signature commits device_locks/dev-phone-99 & payment_id_locks/pay_Webhook998877
+  const goodSig = crypto
+    .createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET)
+    .update(payloadBody)
+    .digest('hex');
+
+  let committedWrites: Array<Record<string, unknown>> = [];
+  const okRes = await handleRazorpayWebhookRequest(
+    { rawBody: payloadBody, signature: goodSig },
+    env,
+    async (url, init) => {
+      if (String(url).includes(':commit') && init?.body) {
+        const parsed = JSON.parse(String(init.body)) as { writes: Array<Record<string, unknown>> };
+        committedWrites = parsed.writes;
+        return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.verified, true);
+  assert.equal(okRes.deviceId, 'dev-phone-99');
+  assert.equal(committedWrites.length, 2);
 });
 
 test('verifyFirestoreCloudPremium rejects legacy unverified paymentIds and allows verified pay_/admin_ IDs', async () => {

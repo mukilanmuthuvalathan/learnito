@@ -378,11 +378,12 @@ export function incrementUsage() {
   return getUsageStatus();
 }
 
-export function buildRazorpayCheckoutUrl(email = '', returnUrl = '') {
-  const normalized = normalizeEmail(email);
+export function buildRazorpayCheckoutUrl(returnUrl = '', deviceId = '') {
   const params = new URLSearchParams();
-  if (normalized) {
-    params.set('email', normalized);
+  const cleanDeviceId = String(deviceId || '').trim();
+  if (cleanDeviceId) {
+    params.set('reference_id', cleanDeviceId);
+    params.set('notes[device_id]', cleanDeviceId);
   }
   const cleanReturnUrl = String(returnUrl || '').trim();
   if (cleanReturnUrl && /^https?:\/\//i.test(cleanReturnUrl)) {
@@ -395,44 +396,44 @@ export function buildRazorpayCheckoutUrl(email = '', returnUrl = '') {
   return `${RAZORPAY_PREMIUM_LINK}${separator}${query}`;
 }
 
-export function startRazorpayCheckout({ email = '', returnView = 'app' } = {}) {
-  const normalizedEmail = normalizeEmail(email);
+function registerCheckoutInBackend(deviceId) {
+  if (typeof window === 'undefined' || !deviceId) return;
+  const body = JSON.stringify({ action: 'start_checkout', deviceId });
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([body], { type: 'application/json' });
+      if (navigator.sendBeacon('/api/verify-razorpay-payment', blob)) {
+        return;
+      }
+    }
+    if (typeof fetch === 'function') {
+      fetch('/api/verify-razorpay-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: true
+      }).catch(() => {});
+    }
+  } catch {
+    // Ignore non-fatal background checkout telemetry failure
+  }
+}
+
+export function startRazorpayCheckout({ returnView = 'app', returnUrl = '' } = {}) {
   const currentDeviceId = getOrCreateDeviceId();
 
-  if (normalizedEmail) {
-    setSavedPaymentEmail(normalizedEmail);
-  }
-
-  const existingSub = normalizedEmail ? getEmailSubscription(normalizedEmail) : null;
-  if (
-    existingSub &&
-    hasVerifiedEntitlement(existingSub) &&
-    existingSub.activeDeviceId &&
-    existingSub.activeDeviceId !== currentDeviceId
-  ) {
-    setDeviceConflictState({
-      email: normalizedEmail,
-      boundDeviceId: existingSub.activeDeviceId
-    });
-    return {
-      ok: false,
-      deviceConflict: true,
-      error: `Premium for ${normalizedEmail} is already locked to another device (${existingSub.activeDeviceId}). Other devices cannot use it even with the same email.`
-    };
-  }
-
   const pending = {
-    email: normalizedEmail,
     deviceId: currentDeviceId,
     returnView: returnView === 'chat' ? 'chat' : 'app',
     startedAt: Date.now()
   };
 
   localStorage.setItem(PENDING_RAZORPAY_KEY, JSON.stringify(pending));
+  registerCheckoutInBackend(currentDeviceId);
 
   return {
     ok: true,
-    checkoutUrl: buildRazorpayCheckoutUrl(normalizedEmail),
+    checkoutUrl: buildRazorpayCheckoutUrl(returnUrl, currentDeviceId),
     pending
   };
 }
@@ -473,15 +474,14 @@ export function activateRazorpayPremium({
   if (!isValidRazorpayPaymentId(cleanPaymentId) && !cloudApproved) {
     return {
       ok: false,
-      error:
-        'A valid Razorpay Payment ID (starts with pay_) is required before Premium can be activated.'
+      error: 'Payment verification from the backend is required before Premium can be activated.'
     };
   }
 
   if (!cleanToken && !cloudApproved) {
     return {
       ok: false,
-      error: 'Payment verification from the server is required before activating Premium.'
+      error: 'Payment verification from the backend is required before activating Premium.'
     };
   }
 
@@ -502,7 +502,7 @@ export function activateRazorpayPremium({
       return {
         ok: false,
         deviceConflict: true,
-        error: `Premium for ${normalizedEmail} is already locked to another device (${existingSub.activeDeviceId}). Other devices cannot use it even with the same email.`
+        error: 'This payment is already activated on another device.'
       };
     }
     setSavedPaymentEmail(normalizedEmail);
@@ -526,7 +526,7 @@ export function activateRazorpayPremium({
     uid: String(uid || '').trim(),
     activeDeviceId: targetDeviceId,
     paymentMethod: 'razorpay',
-    paymentId: cleanPaymentId,
+    paymentId: cleanPaymentId || `admin_${now.toString(36)}`,
     entitlementToken: cleanToken,
     cloudApproved: Boolean(cloudApproved),
     activatedAt: new Date(now).toISOString()
@@ -539,7 +539,7 @@ export function activateRazorpayPremium({
     resolvedExpiresAt,
     normalizedEmail,
     false,
-    cleanPaymentId,
+    deviceSub.paymentId,
     'razorpay',
     cleanToken,
     Boolean(cloudApproved)
@@ -557,7 +557,7 @@ export function activateRazorpayPremium({
         cloudApproved: Boolean(cloudApproved),
         activeDeviceId: targetDeviceId,
         paymentMethod: 'razorpay',
-        paymentId: cleanPaymentId,
+        paymentId: deviceSub.paymentId,
         entitlementToken: cleanToken,
         activatedAt: new Date(now).toISOString(),
         expiresAt: resolvedExpiresAt,
@@ -577,18 +577,101 @@ export function activateRazorpayPremium({
   };
 }
 
-export async function checkAndSyncEmailDeviceLock(email) {
+export async function checkAndSyncDeviceStatus({ forceSync = false } = {}) {
+  const deviceId = getOrCreateDeviceId();
+
+  try {
+    const response = await fetch('/api/verify-razorpay-payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'check_device',
+        deviceId,
+        forceSync: Boolean(forceSync)
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+
+    if (response.status === 403 || payload?.deviceConflict) {
+      setDeviceConflictState({
+        boundDeviceId: payload?.boundDeviceId || 'another-device'
+      });
+      return {
+        ok: false,
+        deviceConflict: true,
+        error: payload?.error || 'This payment is already activated on another device.'
+      };
+    }
+
+    if (response.ok && payload?.verified) {
+      const activation = activateRazorpayPremium({
+        email: payload.payerEmail || '',
+        paymentId: payload.paymentId,
+        deviceId,
+        entitlementToken: payload.entitlementToken,
+        expiresAt: payload.expiresAt,
+        expiresAtIso: payload.expiresAtIso,
+        cloudApproved: true
+      });
+      return {
+        ...activation,
+        verified: Boolean(activation.ok),
+        unlocked: Boolean(activation.ok)
+      };
+    }
+
+    if (response.ok && payload?.pendingVerification && payload?.paymentId) {
+      savePendingPaymentSubmission({
+        paymentId: payload.paymentId,
+        deviceId
+      });
+      return {
+        ok: true,
+        verified: false,
+        pendingVerification: true,
+        paymentId: payload.paymentId
+      };
+    }
+
+    clearDeviceConflictState();
+    return { ok: true, locked: false, verified: false, deviceConflict: false };
+  } catch {
+    if (typeof window !== 'undefined') {
+      try {
+        const { checkDeviceLockByIdInFirestore } = await import('./firebase');
+        const lock = await checkDeviceLockByIdInFirestore(deviceId);
+        if (lock.found && lock.adminApproved && lock.status === 'verified') {
+          const activation = activateRazorpayPremium({
+            paymentId: lock.paymentId,
+            deviceId,
+            entitlementToken: lock.entitlementToken,
+            expiresAtIso: lock.premiumExpiresAt,
+            cloudApproved: true
+          });
+          return {
+            ...activation,
+            verified: Boolean(activation.ok),
+            unlocked: Boolean(activation.ok)
+          };
+        }
+      } catch {
+        // Ignore network errors
+      }
+    }
+    return { ok: true, locked: false, verified: false, deviceConflict: false };
+  }
+}
+
+export async function checkAndSyncEmailDeviceLock(email = '') {
+  if (!email) {
+    return checkAndSyncDeviceStatus();
+  }
   const normalized = normalizeEmail(email);
   if (!isValidPaymentEmail(normalized)) {
-    return {
-      ok: false,
-      error: 'Please enter a valid payment email address.'
-    };
+    return checkAndSyncDeviceStatus();
   }
-
   const deviceId = getOrCreateDeviceId();
   setSavedPaymentEmail(normalized);
-
   try {
     const response = await fetch('/api/verify-razorpay-payment', {
       method: 'POST',
@@ -600,7 +683,6 @@ export async function checkAndSyncEmailDeviceLock(email) {
       })
     });
     const payload = await response.json().catch(() => ({}));
-
     if (response.status === 403 || payload?.deviceConflict) {
       setDeviceConflictState({
         email: normalized,
@@ -609,13 +691,9 @@ export async function checkAndSyncEmailDeviceLock(email) {
       return {
         ok: false,
         deviceConflict: true,
-        boundDeviceId: payload?.boundDeviceId || 'another-device',
-        error:
-          payload?.error ||
-          `Premium for ${normalized} is already locked to another device. Other devices cannot use it even with the same email.`
+        error: payload?.error || 'This payment is already activated on another device.'
       };
     }
-
     if (response.ok && payload?.verified) {
       const activation = activateRazorpayPremium({
         email: payload.payerEmail || normalized,
@@ -632,31 +710,8 @@ export async function checkAndSyncEmailDeviceLock(email) {
         unlocked: Boolean(activation.ok)
       };
     }
-
-    clearDeviceConflictState();
     return { ok: true, locked: false, deviceConflict: false };
   } catch {
-    // Fallback to client Firestore lock lookup if needed
-    if (typeof window !== 'undefined') {
-      try {
-        const { checkDeviceLockInFirestore } = await import('./firebase');
-        const lock = await checkDeviceLockInFirestore(normalized);
-        if (lock.found && lock.activeDeviceId && lock.activeDeviceId !== deviceId) {
-          setDeviceConflictState({
-            email: normalized,
-            boundDeviceId: lock.activeDeviceId
-          });
-          return {
-            ok: false,
-            deviceConflict: true,
-            boundDeviceId: lock.activeDeviceId,
-            error: `Premium for ${normalized} is already locked to another device (${lock.activeDeviceId}). Other devices cannot use it even with the same email.`
-          };
-        }
-      } catch {
-        // Ignore network errors
-      }
-    }
     return { ok: true, locked: false, deviceConflict: false };
   }
 }
@@ -673,16 +728,8 @@ export async function verifyAndActivateRazorpayPayment({
   if (!isValidRazorpayPaymentId(cleanPaymentId)) {
     return {
       ok: false,
-      error:
-        'Please enter a valid Razorpay Payment ID (starts with pay_, found in your Razorpay payment confirmation).'
+      error: 'Payment could not be verified yet. Please complete payment on Razorpay.'
     };
-  }
-
-  const payerEmail = normalizeEmail(
-    email || getPendingRazorpayCheckout()?.email || getSavedPaymentEmail()
-  );
-  if (payerEmail) {
-    setSavedPaymentEmail(payerEmail);
   }
 
   const deviceId = getOrCreateDeviceId();
@@ -694,7 +741,8 @@ export async function verifyAndActivateRazorpayPayment({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: payerEmail,
+        action: 'verify',
+        email: normalizeEmail(email),
         paymentId: cleanPaymentId,
         deviceId,
         paymentLinkId,
@@ -707,84 +755,46 @@ export async function verifyAndActivateRazorpayPayment({
   } catch {
     return {
       ok: false,
-      error: 'Could not reach payment verification server. Please check your connection and try again.'
+      error: 'Could not reach payment verification server. Please try again in a moment.'
     };
   }
 
   if (response.status === 403 && payload?.deviceConflict) {
     setDeviceConflictState({
-      email: payload.payerEmail || payerEmail,
       boundDeviceId: payload.boundDeviceId || 'another-device'
     });
     return {
       ok: false,
       deviceConflict: true,
-      boundDeviceId: payload.boundDeviceId,
-      error:
-        payload.error ||
-        'Premium for this email is already locked to another device. Other devices cannot use it even with the same email.'
+      error: payload.error || 'This payment is already activated on another device.'
     };
   }
 
   if (response.ok && payload?.verified && payload?.entitlementToken) {
-    const finalEmail = normalizeEmail(payload.payerEmail || payerEmail);
-    const activation = activateRazorpayPremium({
-      email: finalEmail,
+    return activateRazorpayPremium({
+      email: payload.payerEmail || '',
       paymentId: payload.paymentId || cleanPaymentId,
       deviceId,
       entitlementToken: payload.entitlementToken,
       expiresAt: payload.expiresAt,
       expiresAtIso: payload.expiresAtIso
     });
-
-    if (activation.ok && finalEmail && typeof window !== 'undefined') {
-      import('./firebase')
-        .then(({ savePaymentLicenseRecordToFirestore }) =>
-          savePaymentLicenseRecordToFirestore({
-            email: finalEmail,
-            paymentId: payload.paymentId || cleanPaymentId,
-            deviceId,
-            entitlementToken: payload.entitlementToken,
-            expiresAtIso: payload.expiresAtIso,
-            status: 'verified'
-          })
-        )
-        .catch(() => {});
-    }
-
-    return activation;
   }
 
   if (payload?.pendingVerification) {
-    const finalEmail = normalizeEmail(payload.payerEmail || payerEmail);
     savePendingPaymentSubmission({
-      email: finalEmail,
       paymentId: cleanPaymentId,
       deviceId
     });
     clearPendingRazorpayCheckout();
 
-    if (finalEmail && typeof window !== 'undefined') {
-      import('./firebase')
-        .then(({ savePaymentLicenseRecordToFirestore }) =>
-          savePaymentLicenseRecordToFirestore({
-            email: finalEmail,
-            paymentId: cleanPaymentId,
-            deviceId,
-            status: 'pending'
-          })
-        )
-        .catch(() => {});
-    }
-
     return {
       ok: false,
       pendingVerification: true,
-      payerEmail: finalEmail,
       paymentId: cleanPaymentId,
       message:
         payload.message ||
-        `Payment ID ${cleanPaymentId} (${finalEmail || 'your email'}) submitted for verification. Premium activates on this single device once confirmed.`
+        'Payment received and verification is in progress. Premium will activate automatically on this device once confirmed.'
     };
   }
 
