@@ -1,6 +1,7 @@
 import { GoogleGenAI, type Content, type Part } from '@google/genai';
 import {
   verifyFirestoreCloudPremium,
+  verifyFirestoreDeviceLock,
   verifyPremiumToken
 } from './razorpay.js';
 
@@ -85,13 +86,35 @@ export function verifyPremiumProof(proof?: PremiumProof | null): boolean {
 }
 
 export async function verifyPremiumAccessAsync(proof?: PremiumProof | null): Promise<boolean> {
-  if (verifyPremiumProof(proof)) {
-    return true;
-  }
   const deviceId = String(proof?.deviceId || '').trim();
   const boundDeviceId = String(proof?.boundDeviceId || '').trim();
+  const email = String(proof?.email || '').trim().toLowerCase();
   if (!deviceId || deviceId === 'unbound') return false;
   if (boundDeviceId && boundDeviceId !== deviceId) return false;
+
+  if (verifyPremiumProof(proof)) {
+    if (email) {
+      const lockCheck = await verifyFirestoreDeviceLock({
+        email,
+        expectedDeviceId: deviceId
+      });
+      if (lockCheck.found && !lockCheck.matchesDevice) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  if (email) {
+    const adminLock = await verifyFirestoreDeviceLock({
+      email,
+      expectedDeviceId: deviceId,
+      requireAdminApproved: true
+    });
+    if (adminLock.found && adminLock.matchesDevice && adminLock.adminApproved) {
+      return true;
+    }
+  }
 
   if (proof?.idToken && proof?.uid) {
     return verifyFirestoreCloudPremium({

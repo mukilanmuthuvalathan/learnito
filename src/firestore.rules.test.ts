@@ -12,9 +12,11 @@ import {
   activateRazorpayPremium,
   detectRazorpayPaymentFromUrl,
   getPremiumAccessProof,
+  getSavedPaymentEmail,
   getUsageStatus,
   savePendingPaymentSubmission,
   setCurrentAuthEmail,
+  setDeviceConflictState,
   startRazorpayCheckout,
   syncCloudEmailSubscription
 } from './premium.js';
@@ -87,7 +89,7 @@ test('validateSignUpFields and validateSignInFields reject invalid or short cred
   assert.equal(validateSignInFields({ email: 'test@gmail.com', password: '123456' }).ok, true);
 });
 
-test('firestore.rules enforces all Eight Pillars, verified admin RBAC, no self-granted Premium, and single-device lock invariants', () => {
+test('firestore.rules enforces all Eight Pillars, verified admin RBAC, PII isolation on payment_emails, and single-device lock collections', () => {
   const rules = fs.readFileSync('firestore.rules', 'utf8');
   assert.match(rules, /match \/\{document=\*\*\} \{\s*allow read, write: if false;/);
   assert.match(rules, /request\.auth\.token\.email_verified == true/);
@@ -98,6 +100,16 @@ test('firestore.rules enforces all Eight Pillars, verified admin RBAC, no self-g
   assert.match(rules, /canOwnerClaimUnboundDevice\(\)/);
   assert.match(rules, /incoming\(\)\.createdAt == request\.time/);
   assert.match(rules, /incoming\(\)\.updatedAt == request\.time/);
+
+  // Single-device lock collections and strict PII isolation on payment_emails
+  assert.match(rules, /match \/device_locks\/\{lockId\}/);
+  assert.match(rules, /match \/payment_id_locks\/\{paymentId\}/);
+  assert.match(
+    rules,
+    /match \/payment_emails\/\{paymentId\} \{\s*allow get: if isValidPaymentDocId\(paymentId\) && isAdmin\(\);\s*allow list: if isAdmin\(\);/
+  );
+  assert.match(rules, /incoming\(\)\.adminApproved == false/);
+
   // Normal owner update branch must NOT include premiumActive or paymentId
   const ownerUpdateMatch = rules.match(/\|\|\s*\(isOwner\(userId\)\s*&& incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\[[\s\S]*?\]\)\)/);
   assert.ok(ownerUpdateMatch);
@@ -182,36 +194,42 @@ test('Unpaid users NEVER get Premium: rejects unverified Razorpay activation, fa
     assert.equal(getUsageStatus().premiumActive, false);
   }
 
-  // 7. Fake URL query parameters (?payment_status=paid, ?status=paid) or Razorpay referrer do NOT unlock Premium
+  // 7. Fake URL query parameters (?payment_status=paid, ?status=paid) do NOT unlock Premium
   assert.equal(detectRazorpayPaymentFromUrl('?payment_status=paid').detected, false);
   assert.equal(detectRazorpayPaymentFromUrl('?status=paid').detected, false);
   assert.equal(detectRazorpayPaymentFromUrl('?payment=success').detected, false);
 });
 
-test('Verified Razorpay payment works independently of login on the paid device, while cloud-approved subscriptions enforce single-device lock', () => {
+test('Verified Razorpay payment saves payer email independently of login and strictly blocks every other device even with the exact same email', () => {
   const store = installMemoryLocalStorage();
   store.set('learnito_device_id', 'device-primary-01');
   setCurrentAuthEmail('');
 
-  // 1. User can start Razorpay checkout and activate verified payment WITHOUT signing in
-  const loggedOutStart = startRazorpayCheckout();
+  // 1. User can start Razorpay checkout with payment email WITHOUT signing in
+  const loggedOutStart = startRazorpayCheckout({ email: 'Alice@Gmail.com' });
   assert.equal(loggedOutStart.ok, true);
-  assert.equal(loggedOutStart.checkoutUrl, RAZORPAY_PREMIUM_LINK);
+  assert.ok(loggedOutStart.checkoutUrl);
+  assert.ok(loggedOutStart.checkoutUrl.startsWith(RAZORPAY_PREMIUM_LINK));
+  assert.ok(loggedOutStart.checkoutUrl.includes('email=alice%40gmail.com'));
+  assert.equal(getSavedPaymentEmail(), 'alice@gmail.com');
 
   const activation = activateRazorpayPremium({
+    email: 'alice@gmail.com',
     paymentId: 'pay_RzpSuccess998877',
     entitlementToken: 'verified-server-token-abc'
   });
   assert.equal(activation.ok, true);
 
-  // 2. Paid device has Premium active even while logged out
+  // 2. Paid device has Premium active and boundEmail saved even while logged out
   const statusDevice1 = getUsageStatus();
   assert.equal(statusDevice1.premiumActive, true);
   assert.equal(statusDevice1.deviceConflict, false);
+  assert.equal(statusDevice1.boundEmail, 'alice@gmail.com');
   assert.equal(statusDevice1.boundDeviceId, 'device-primary-01');
   assert.equal(getPremiumAccessProof()?.entitlementToken, 'verified-server-token-abc');
+  assert.equal(getPremiumAccessProof()?.email, 'alice@gmail.com');
 
-  // 3. Signing into a Free account (or syncing a Free profile) or signing out preserves the device's verified payment
+  // 3. Signing into a different login account or logging out preserves the single paid device (login != payment)
   setCurrentAuthEmail('bob@gmail.com');
   syncCloudEmailSubscription({
     uid: 'uid_bob',
@@ -226,27 +244,26 @@ test('Verified Razorpay payment works independently of login on the paid device,
   setCurrentAuthEmail('');
   assert.equal(getUsageStatus().premiumActive, true);
 
-  // 4. Switching to an unpaid second device (device-secondary-02) stays blocked on Free plan
+  // 4. Trying to use the SAME paid email on a second device (device-secondary-02) stays strictly blocked
   store.set('learnito_device_id', 'device-secondary-02');
-  const statusDevice2 = getUsageStatus();
-  assert.equal(statusDevice2.premiumActive, false);
-  assert.equal(getPremiumAccessProof(), null);
+  const blockedSameEmailStart = startRazorpayCheckout({ email: 'alice@gmail.com' });
+  assert.equal(blockedSameEmailStart.ok, false);
+  assert.equal(blockedSameEmailStart.deviceConflict, true);
 
-  // 5. Cloud-approved Firestore account still enforces single-device lock when logged into a different device
-  setCurrentAuthEmail('alice@gmail.com');
-  syncCloudEmailSubscription({
-    uid: 'uid_alice',
-    email: 'alice@gmail.com',
-    premiumActive: true,
-    premiumExpiresAt: new Date(Date.now() + 86400000).toISOString(),
-    activeDeviceId: 'device-primary-01',
-    paymentMethod: 'razorpay',
-    paymentId: 'pay_RzpSuccess998877'
-  });
   const conflictStatus = getUsageStatus();
   assert.equal(conflictStatus.premiumActive, false);
   assert.equal(conflictStatus.deviceConflict, true);
   assert.equal(conflictStatus.boundDeviceId, 'device-primary-01');
+  assert.equal(getPremiumAccessProof(), null);
+
+  // 5. Device conflict persisted from server check stays blocked even with same email
+  store.clear();
+  store.set('learnito_device_id', 'device-secondary-02');
+  setDeviceConflictState({ email: 'alice@gmail.com', boundDeviceId: 'device-primary-01' });
+  const persistedConflict = getUsageStatus();
+  assert.equal(persistedConflict.premiumActive, false);
+  assert.equal(persistedConflict.deviceConflict, true);
+  assert.equal(persistedConflict.boundDeviceId, 'device-primary-01');
   assert.equal(getPremiumAccessProof(), null);
 });
 

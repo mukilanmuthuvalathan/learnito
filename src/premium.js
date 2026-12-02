@@ -11,6 +11,8 @@ const ADMIN_CODES_KEY = 'learnito_admin_codes';
 const PREMIUM_DEVICES_KEY = 'learnito_premium_devices';
 const EMAIL_SUBSCRIPTIONS_KEY = 'learnito_email_subscriptions';
 const CURRENT_AUTH_EMAIL_KEY = 'learnito_active_auth_email';
+const PAID_EMAIL_KEY = 'learnito_paid_email';
+const DEVICE_CONFLICT_KEY = 'learnito_device_conflict';
 const PENDING_RAZORPAY_KEY = 'learnito_pending_razorpay';
 const PENDING_VERIFICATION_KEY = 'learnito_pending_payment_verification';
 
@@ -20,6 +22,11 @@ let inMemoryAuthEmail = '';
 
 export function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
+}
+
+export function isValidPaymentEmail(email) {
+  const normalized = normalizeEmail(email);
+  return Boolean(normalized && normalized.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized));
 }
 
 export function isValidRazorpayPaymentId(paymentId) {
@@ -34,6 +41,62 @@ export function isVerifiedPaymentId(paymentId = '', paymentMethod = 'razorpay') 
   if (/^admin_[a-zA-Z0-9]{4,40}$/.test(cleanId)) return true;
   if (method === 'whatsapp' && /^LA-[a-zA-Z0-9]{6,24}$/i.test(cleanId)) return true;
   return false;
+}
+
+export function getSavedPaymentEmail() {
+  if (typeof localStorage === 'undefined') return '';
+  return normalizeEmail(localStorage.getItem(PAID_EMAIL_KEY));
+}
+
+export function setSavedPaymentEmail(email) {
+  const normalized = normalizeEmail(email);
+  const current = getSavedPaymentEmail();
+  if (normalized === current) return;
+  if (typeof localStorage !== 'undefined') {
+    if (normalized) {
+      localStorage.setItem(PAID_EMAIL_KEY, normalized);
+    } else {
+      localStorage.removeItem(PAID_EMAIL_KEY);
+    }
+  }
+  notifyPremiumUpdated();
+}
+
+export function getDeviceConflictState() {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DEVICE_CONFLICT_KEY) || 'null');
+    if (!parsed || !parsed.boundDeviceId) return null;
+    return {
+      email: normalizeEmail(parsed.email),
+      boundDeviceId: String(parsed.boundDeviceId || '').trim()
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setDeviceConflictState({ email = '', boundDeviceId = '' } = {}) {
+  const cleanBound = String(boundDeviceId || '').trim();
+  if (!cleanBound) return;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(
+      DEVICE_CONFLICT_KEY,
+      JSON.stringify({
+        email: normalizeEmail(email),
+        boundDeviceId: cleanBound
+      })
+    );
+  }
+  notifyPremiumUpdated();
+}
+
+export function clearDeviceConflictState() {
+  if (typeof localStorage !== 'undefined') {
+    if (!localStorage.getItem(DEVICE_CONFLICT_KEY)) return;
+    localStorage.removeItem(DEVICE_CONFLICT_KEY);
+  }
+  notifyPremiumUpdated();
 }
 
 export function setCurrentAuthEmail(email) {
@@ -149,9 +212,13 @@ function purgeUnverifiedLocalPremiumState() {
 }
 
 export function savePendingPaymentSubmission({ email = '', paymentId = '', deviceId = '' } = {}) {
-  const normalized = normalizeEmail(email || getCurrentAuthEmail());
+  const normalized = normalizeEmail(email || getSavedPaymentEmail() || getCurrentAuthEmail());
   const cleanPaymentId = String(paymentId || '').trim();
   if (!isValidRazorpayPaymentId(cleanPaymentId)) return null;
+
+  if (normalized) {
+    setSavedPaymentEmail(normalized);
+  }
 
   const entry = {
     email: normalized,
@@ -192,8 +259,30 @@ export function getUsageStatus(overrideEmail) {
   const currentDeviceId = getOrCreateDeviceId();
   const activeEmail =
     overrideEmail !== undefined ? normalizeEmail(overrideEmail) : getCurrentAuthEmail();
+  const savedPaidEmail = getSavedPaymentEmail();
 
-  // 1. Check verified Payment/Entitlement directly on THIS device (works independently of login!)
+  // 0. If this device hit a cross-device lock conflict for its payment email, strictly stay blocked
+  const conflict = getDeviceConflictState();
+  if (
+    conflict &&
+    conflict.boundDeviceId &&
+    conflict.boundDeviceId !== currentDeviceId &&
+    (!savedPaidEmail || !conflict.email || conflict.email === savedPaidEmail)
+  ) {
+    return {
+      count: usage.count,
+      limit: FREE_MONTHLY_NOTE_LIMIT,
+      month: currentMonthKey(),
+      premiumActive: false,
+      deviceConflict: true,
+      boundEmail: conflict.email || savedPaidEmail || activeEmail || null,
+      boundDeviceId: conflict.boundDeviceId,
+      paymentMethod: 'razorpay',
+      remaining: Math.max(0, FREE_MONTHLY_NOTE_LIMIT - usage.count)
+    };
+  }
+
+  // 1. Check verified Payment/Entitlement directly on THIS single device (independent of login!)
   const localPremium = readPremium();
   const devicePremium = getPremiumDevice(currentDeviceId);
   const directDeviceSub = hasVerifiedLocalDeviceEntitlement(localPremium, currentDeviceId)
@@ -209,7 +298,7 @@ export function getUsageStatus(overrideEmail) {
       month: currentMonthKey(),
       premiumActive: true,
       deviceConflict: false,
-      boundEmail: directDeviceSub.ownerEmail || activeEmail || null,
+      boundEmail: directDeviceSub.ownerEmail || savedPaidEmail || activeEmail || null,
       boundDeviceId: currentDeviceId,
       paymentMethod: directDeviceSub.paymentMethod || 'razorpay',
       paymentId: directDeviceSub.paymentId || '',
@@ -219,18 +308,18 @@ export function getUsageStatus(overrideEmail) {
     };
   }
 
-  // 2. Check cloud/admin-approved email subscription if user is logged in
+  // 2. Check saved email or logged-in email subscriptions (enforcing single-device lock)
   const allEmailSubs = getEmailSubscriptions();
-  const activeEmailSub = activeEmail
-    ? allEmailSubs.find(
-        (item) => normalizeEmail(item.email) === activeEmail && hasVerifiedEntitlement(item)
-      )
-    : null;
+  const emailsToCheck = [savedPaidEmail, activeEmail].filter(Boolean);
+  const matchedSub =
+    allEmailSubs.find(
+      (item) => emailsToCheck.includes(normalizeEmail(item.email)) && hasVerifiedEntitlement(item)
+    ) || null;
 
   if (
-    activeEmailSub &&
-    activeEmailSub.activeDeviceId &&
-    activeEmailSub.activeDeviceId !== currentDeviceId
+    matchedSub &&
+    matchedSub.activeDeviceId &&
+    matchedSub.activeDeviceId !== currentDeviceId
   ) {
     const month = currentMonthKey();
     const count = usage.count;
@@ -240,14 +329,14 @@ export function getUsageStatus(overrideEmail) {
       month,
       premiumActive: false,
       deviceConflict: true,
-      boundEmail: activeEmailSub.email,
-      boundDeviceId: activeEmailSub.activeDeviceId,
-      paymentMethod: activeEmailSub.paymentMethod || 'razorpay',
+      boundEmail: matchedSub.email,
+      boundDeviceId: matchedSub.activeDeviceId,
+      paymentMethod: matchedSub.paymentMethod || 'razorpay',
       remaining: Math.max(0, FREE_MONTHLY_NOTE_LIMIT - count)
     };
   }
 
-  if (activeEmailSub && activeEmailSub.activeDeviceId === currentDeviceId) {
+  if (matchedSub && matchedSub.activeDeviceId === currentDeviceId) {
     const month = currentMonthKey();
     return {
       count: usage.count,
@@ -255,12 +344,12 @@ export function getUsageStatus(overrideEmail) {
       month,
       premiumActive: true,
       deviceConflict: false,
-      boundEmail: activeEmailSub.email,
+      boundEmail: matchedSub.email,
       boundDeviceId: currentDeviceId,
-      paymentMethod: activeEmailSub.paymentMethod || 'razorpay',
-      paymentId: activeEmailSub.paymentId || '',
-      entitlementToken: activeEmailSub.entitlementToken || '',
-      uid: activeEmailSub.uid || '',
+      paymentMethod: matchedSub.paymentMethod || 'razorpay',
+      paymentId: matchedSub.paymentId || '',
+      entitlementToken: matchedSub.entitlementToken || '',
+      uid: matchedSub.uid || '',
       remaining: null
     };
   }
@@ -275,7 +364,7 @@ export function getUsageStatus(overrideEmail) {
     month,
     premiumActive: false,
     deviceConflict: false,
-    boundEmail: activeEmail || null,
+    boundEmail: savedPaidEmail || activeEmail || null,
     boundDeviceId: null,
     paymentMethod: null,
     pendingVerification: pendingSubmission || null,
@@ -306,9 +395,34 @@ export function buildRazorpayCheckoutUrl(email = '', returnUrl = '') {
   return `${RAZORPAY_PREMIUM_LINK}${separator}${query}`;
 }
 
-export function startRazorpayCheckout({ returnView = 'app' } = {}) {
+export function startRazorpayCheckout({ email = '', returnView = 'app' } = {}) {
+  const normalizedEmail = normalizeEmail(email);
   const currentDeviceId = getOrCreateDeviceId();
+
+  if (normalizedEmail) {
+    setSavedPaymentEmail(normalizedEmail);
+  }
+
+  const existingSub = normalizedEmail ? getEmailSubscription(normalizedEmail) : null;
+  if (
+    existingSub &&
+    hasVerifiedEntitlement(existingSub) &&
+    existingSub.activeDeviceId &&
+    existingSub.activeDeviceId !== currentDeviceId
+  ) {
+    setDeviceConflictState({
+      email: normalizedEmail,
+      boundDeviceId: existingSub.activeDeviceId
+    });
+    return {
+      ok: false,
+      deviceConflict: true,
+      error: `Premium for ${normalizedEmail} is already locked to another device (${existingSub.activeDeviceId}). Other devices cannot use it even with the same email.`
+    };
+  }
+
   const pending = {
+    email: normalizedEmail,
     deviceId: currentDeviceId,
     returnView: returnView === 'chat' ? 'chat' : 'app',
     startedAt: Date.now()
@@ -318,7 +432,7 @@ export function startRazorpayCheckout({ returnView = 'app' } = {}) {
 
   return {
     ok: true,
-    checkoutUrl: buildRazorpayCheckoutUrl(''),
+    checkoutUrl: buildRazorpayCheckoutUrl(normalizedEmail),
     pending
   };
 }
@@ -372,6 +486,30 @@ export function activateRazorpayPremium({
   }
 
   const targetDeviceId = String(deviceId || getOrCreateDeviceId()).trim();
+
+  if (normalizedEmail) {
+    const existingSub = getEmailSubscription(normalizedEmail);
+    if (
+      existingSub &&
+      hasVerifiedEntitlement(existingSub) &&
+      existingSub.activeDeviceId &&
+      existingSub.activeDeviceId !== targetDeviceId
+    ) {
+      setDeviceConflictState({
+        email: normalizedEmail,
+        boundDeviceId: existingSub.activeDeviceId
+      });
+      return {
+        ok: false,
+        deviceConflict: true,
+        error: `Premium for ${normalizedEmail} is already locked to another device (${existingSub.activeDeviceId}). Other devices cannot use it even with the same email.`
+      };
+    }
+    setSavedPaymentEmail(normalizedEmail);
+  }
+
+  clearDeviceConflictState();
+
   const now = Date.now();
   const resolvedExpiresAt =
     Number(expiresAt) > now
@@ -406,6 +544,29 @@ export function activateRazorpayPremium({
     cleanToken,
     Boolean(cloudApproved)
   );
+
+  if (normalizedEmail) {
+    const subs = getEmailSubscriptions().filter(
+      (item) => normalizeEmail(item.email) !== normalizedEmail
+    );
+    saveEmailSubscriptions([
+      {
+        email: normalizedEmail,
+        uid: String(uid || '').trim(),
+        active: true,
+        cloudApproved: Boolean(cloudApproved),
+        activeDeviceId: targetDeviceId,
+        paymentMethod: 'razorpay',
+        paymentId: cleanPaymentId,
+        entitlementToken: cleanToken,
+        activatedAt: new Date(now).toISOString(),
+        expiresAt: resolvedExpiresAt,
+        expiresAtIso: new Date(resolvedExpiresAt).toISOString()
+      },
+      ...subs
+    ]);
+  }
+
   clearPendingRazorpayCheckout();
   clearPendingPaymentSubmission();
   notifyPremiumUpdated();
@@ -416,7 +577,92 @@ export function activateRazorpayPremium({
   };
 }
 
+export async function checkAndSyncEmailDeviceLock(email) {
+  const normalized = normalizeEmail(email);
+  if (!isValidPaymentEmail(normalized)) {
+    return {
+      ok: false,
+      error: 'Please enter a valid payment email address.'
+    };
+  }
+
+  const deviceId = getOrCreateDeviceId();
+  setSavedPaymentEmail(normalized);
+
+  try {
+    const response = await fetch('/api/verify-razorpay-payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'check',
+        email: normalized,
+        deviceId
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+
+    if (response.status === 403 || payload?.deviceConflict) {
+      setDeviceConflictState({
+        email: normalized,
+        boundDeviceId: payload?.boundDeviceId || 'another-device'
+      });
+      return {
+        ok: false,
+        deviceConflict: true,
+        boundDeviceId: payload?.boundDeviceId || 'another-device',
+        error:
+          payload?.error ||
+          `Premium for ${normalized} is already locked to another device. Other devices cannot use it even with the same email.`
+      };
+    }
+
+    if (response.ok && payload?.verified) {
+      const activation = activateRazorpayPremium({
+        email: payload.payerEmail || normalized,
+        paymentId: payload.paymentId,
+        deviceId,
+        entitlementToken: payload.entitlementToken,
+        expiresAt: payload.expiresAt,
+        expiresAtIso: payload.expiresAtIso,
+        cloudApproved: true
+      });
+      return {
+        ...activation,
+        verified: Boolean(activation.ok),
+        unlocked: Boolean(activation.ok)
+      };
+    }
+
+    clearDeviceConflictState();
+    return { ok: true, locked: false, deviceConflict: false };
+  } catch {
+    // Fallback to client Firestore lock lookup if needed
+    if (typeof window !== 'undefined') {
+      try {
+        const { checkDeviceLockInFirestore } = await import('./firebase');
+        const lock = await checkDeviceLockInFirestore(normalized);
+        if (lock.found && lock.activeDeviceId && lock.activeDeviceId !== deviceId) {
+          setDeviceConflictState({
+            email: normalized,
+            boundDeviceId: lock.activeDeviceId
+          });
+          return {
+            ok: false,
+            deviceConflict: true,
+            boundDeviceId: lock.activeDeviceId,
+            error: `Premium for ${normalized} is already locked to another device (${lock.activeDeviceId}). Other devices cannot use it even with the same email.`
+          };
+        }
+      } catch {
+        // Ignore network errors
+      }
+    }
+    return { ok: true, locked: false, deviceConflict: false };
+  }
+}
+
 export async function verifyAndActivateRazorpayPayment({
+  email = '',
   paymentId = '',
   paymentLinkId = '',
   paymentLinkReferenceId = '',
@@ -432,6 +678,13 @@ export async function verifyAndActivateRazorpayPayment({
     };
   }
 
+  const payerEmail = normalizeEmail(
+    email || getPendingRazorpayCheckout()?.email || getSavedPaymentEmail()
+  );
+  if (payerEmail) {
+    setSavedPaymentEmail(payerEmail);
+  }
+
   const deviceId = getOrCreateDeviceId();
 
   let response;
@@ -441,6 +694,7 @@ export async function verifyAndActivateRazorpayPayment({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        email: payerEmail,
         paymentId: cleanPaymentId,
         deviceId,
         paymentLinkId,
@@ -457,29 +711,80 @@ export async function verifyAndActivateRazorpayPayment({
     };
   }
 
+  if (response.status === 403 && payload?.deviceConflict) {
+    setDeviceConflictState({
+      email: payload.payerEmail || payerEmail,
+      boundDeviceId: payload.boundDeviceId || 'another-device'
+    });
+    return {
+      ok: false,
+      deviceConflict: true,
+      boundDeviceId: payload.boundDeviceId,
+      error:
+        payload.error ||
+        'Premium for this email is already locked to another device. Other devices cannot use it even with the same email.'
+    };
+  }
+
   if (response.ok && payload?.verified && payload?.entitlementToken) {
-    return activateRazorpayPremium({
+    const finalEmail = normalizeEmail(payload.payerEmail || payerEmail);
+    const activation = activateRazorpayPremium({
+      email: finalEmail,
       paymentId: payload.paymentId || cleanPaymentId,
       deviceId,
       entitlementToken: payload.entitlementToken,
       expiresAt: payload.expiresAt,
       expiresAtIso: payload.expiresAtIso
     });
+
+    if (activation.ok && finalEmail && typeof window !== 'undefined') {
+      import('./firebase')
+        .then(({ savePaymentLicenseRecordToFirestore }) =>
+          savePaymentLicenseRecordToFirestore({
+            email: finalEmail,
+            paymentId: payload.paymentId || cleanPaymentId,
+            deviceId,
+            entitlementToken: payload.entitlementToken,
+            expiresAtIso: payload.expiresAtIso,
+            status: 'verified'
+          })
+        )
+        .catch(() => {});
+    }
+
+    return activation;
   }
 
   if (payload?.pendingVerification) {
+    const finalEmail = normalizeEmail(payload.payerEmail || payerEmail);
     savePendingPaymentSubmission({
+      email: finalEmail,
       paymentId: cleanPaymentId,
       deviceId
     });
     clearPendingRazorpayCheckout();
+
+    if (finalEmail && typeof window !== 'undefined') {
+      import('./firebase')
+        .then(({ savePaymentLicenseRecordToFirestore }) =>
+          savePaymentLicenseRecordToFirestore({
+            email: finalEmail,
+            paymentId: cleanPaymentId,
+            deviceId,
+            status: 'pending'
+          })
+        )
+        .catch(() => {});
+    }
+
     return {
       ok: false,
       pendingVerification: true,
+      payerEmail: finalEmail,
       paymentId: cleanPaymentId,
       message:
         payload.message ||
-        `Payment ID ${cleanPaymentId} submitted for verification. Premium activates once your payment is confirmed.`
+        `Payment ID ${cleanPaymentId} (${finalEmail || 'your email'}) submitted for verification. Premium activates on this single device once confirmed.`
     };
   }
 
@@ -735,7 +1040,7 @@ export function getPremiumAccessProof(overrideEmail) {
   return {
     deviceId,
     boundDeviceId: status.boundDeviceId || deviceId,
-    email: status.boundEmail || '',
+    email: status.boundEmail || getSavedPaymentEmail() || '',
     uid: status.uid || '',
     entitlementToken: status.entitlementToken || ''
   };

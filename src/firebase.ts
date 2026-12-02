@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -713,6 +714,341 @@ export async function adminUpdateUserSubscription(
     return { ok: true };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+}
+
+export interface PaymentEmailAdminRecord {
+  paymentId: string;
+  emailHash: string;
+  email: string;
+  activeDeviceId: string;
+  paymentMethod: PaymentMethodType;
+  status: 'pending' | 'verified' | 'rejected';
+  adminApproved: boolean;
+  entitlementToken: string;
+  premiumExpiresAt: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export async function hashEmailSha256Browser(email?: string | null): Promise<string> {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return '';
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
+    const bytes = new TextEncoder().encode(normalized);
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return '';
+}
+
+export async function checkDeviceLockInFirestore(email?: string | null): Promise<{
+  found: boolean;
+  activeDeviceId: string;
+  paymentId: string;
+  adminApproved: boolean;
+  entitlementToken: string;
+  premiumExpiresAt: string;
+}> {
+  const emailHash = await hashEmailSha256Browser(email);
+  if (!emailHash) {
+    return {
+      found: false,
+      activeDeviceId: '',
+      paymentId: '',
+      adminApproved: false,
+      entitlementToken: '',
+      premiumExpiresAt: ''
+    };
+  }
+  try {
+    const lockRef = doc(db, 'device_locks', emailHash);
+    const snap = await getDoc(lockRef);
+    if (!snap.exists()) {
+      return {
+        found: false,
+        activeDeviceId: '',
+        paymentId: '',
+        adminApproved: false,
+        entitlementToken: '',
+        premiumExpiresAt: ''
+      };
+    }
+    const data = snap.data();
+    const expStr = String(data.premiumExpiresAt || '').trim();
+    const expMs = expStr ? Date.parse(expStr) : 0;
+    if (expMs && expMs <= Date.now()) {
+      return {
+        found: false,
+        activeDeviceId: '',
+        paymentId: '',
+        adminApproved: false,
+        entitlementToken: '',
+        premiumExpiresAt: ''
+      };
+    }
+    return {
+      found: true,
+      activeDeviceId: sanitizeDeviceIdForRules(data.activeDeviceId),
+      paymentId: String(data.paymentId || ''),
+      adminApproved: Boolean(data.adminApproved),
+      entitlementToken: String(data.entitlementToken || ''),
+      premiumExpiresAt: expStr
+    };
+  } catch {
+    return {
+      found: false,
+      activeDeviceId: '',
+      paymentId: '',
+      adminApproved: false,
+      entitlementToken: '',
+      premiumExpiresAt: ''
+    };
+  }
+}
+
+export async function savePaymentLicenseRecordToFirestore(params: {
+  email?: string | null;
+  paymentId?: string | null;
+  deviceId?: string | null;
+  entitlementToken?: string | null;
+  expiresAtIso?: string | null;
+  status?: 'pending' | 'verified';
+}): Promise<boolean> {
+  const email = String(params.email || '').trim().toLowerCase().slice(0, 254);
+  const paymentId = String(params.paymentId || '').trim().slice(0, 128);
+  const activeDeviceId = sanitizeDeviceIdForRules(params.deviceId);
+  const entitlementToken = String(params.entitlementToken || '').trim().slice(0, 1024);
+  const premiumExpiresAt = String(params.expiresAtIso || '').trim().slice(0, 64);
+  const status = params.status === 'verified' && entitlementToken ? 'verified' : 'pending';
+
+  if (
+    !email ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    !/^pay_[A-Za-z0-9]{10,40}$/.test(paymentId) ||
+    !activeDeviceId ||
+    activeDeviceId === 'unbound'
+  ) {
+    return false;
+  }
+
+  const emailHash = await hashEmailSha256Browser(email);
+  if (!emailHash) return false;
+
+  try {
+    const emailRecRef = doc(db, 'payment_emails', paymentId);
+    const existingEmailSnap = await getDoc(emailRecRef).catch(() => null);
+    if (!existingEmailSnap || !existingEmailSnap.exists()) {
+      await setDoc(emailRecRef, {
+        paymentId,
+        emailHash,
+        email,
+        activeDeviceId,
+        paymentMethod: 'razorpay',
+        status,
+        adminApproved: false,
+        entitlementToken,
+        premiumExpiresAt,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }).catch(() => {});
+    }
+
+    if (status === 'verified' && entitlementToken) {
+      const lockRef = doc(db, 'device_locks', emailHash);
+      const lockSnap = await getDoc(lockRef).catch(() => null);
+      if (!lockSnap || !lockSnap.exists()) {
+        await setDoc(lockRef, {
+          emailHash,
+          activeDeviceId,
+          paymentId,
+          paymentMethod: 'razorpay',
+          entitlementToken,
+          adminApproved: false,
+          premiumExpiresAt,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }).catch(() => {});
+      }
+
+      const idLockRef = doc(db, 'payment_id_locks', paymentId);
+      const idLockSnap = await getDoc(idLockRef).catch(() => null);
+      if (!idLockSnap || !idLockSnap.exists()) {
+        await setDoc(idLockRef, {
+          paymentId,
+          emailHash,
+          activeDeviceId,
+          entitlementToken,
+          adminApproved: false,
+          premiumExpiresAt,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }).catch(() => {});
+      }
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeToPaymentEmailsForAdmin(
+  onRecords: (records: PaymentEmailAdminRecord[]) => void,
+  onError?: (err: Error) => void
+) {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
+    onRecords([]);
+    return () => {};
+  }
+
+  const q = query(collection(db, 'payment_emails'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const toMillis = (val: unknown): number => {
+        if (!val) return 0;
+        if (typeof val === 'object' && typeof (val as { toMillis?: () => number }).toMillis === 'function') {
+          return (val as { toMillis: () => number }).toMillis();
+        }
+        const parsed = Date.parse(String(val));
+        return Number.isNaN(parsed) ? 0 : parsed;
+      };
+
+      const rows: PaymentEmailAdminRecord[] = snapshot.docs
+        .map((item) => {
+          const data = item.data();
+          const st = String(data.status || 'pending');
+          return {
+            paymentId: String(data.paymentId || item.id),
+            emailHash: String(data.emailHash || ''),
+            email: String(data.email || ''),
+            activeDeviceId: String(data.activeDeviceId || ''),
+            paymentMethod: (data.paymentMethod === 'whatsapp' ? 'whatsapp' : 'razorpay') as PaymentMethodType,
+            status: (st === 'verified' || st === 'rejected' ? st : 'pending') as
+              | 'pending'
+              | 'verified'
+              | 'rejected',
+            adminApproved: Boolean(data.adminApproved),
+            entitlementToken: String(data.entitlementToken || ''),
+            premiumExpiresAt: String(data.premiumExpiresAt || ''),
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt
+          };
+        })
+        .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
+      onRecords(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'payment_emails');
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+
+export async function adminManagePaymentEmailLicense(
+  record: PaymentEmailAdminRecord,
+  action: 'approve' | 'revoke'
+): Promise<{ ok: boolean; error?: string }> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
+    return {
+      ok: false,
+      error: `Please sign in with the verified Admin Gmail (${ADMIN_EMAIL}) to manage payment licenses.`
+    };
+  }
+
+  const paymentId = String(record.paymentId || '').trim();
+  const emailHash = record.emailHash || (await hashEmailSha256Browser(record.email));
+  const activeDeviceId = sanitizeDeviceIdForRules(record.activeDeviceId);
+  if (!paymentId || !emailHash || !activeDeviceId || activeDeviceId === 'unbound') {
+    return { ok: false, error: 'Payment record is missing a valid Payment ID, Email, or Device ID.' };
+  }
+
+  const expiresIso = new Date(Date.now() + ADMIN_PREMIUM_DURATION_MS).toISOString();
+
+  try {
+    const emailRef = doc(db, 'payment_emails', paymentId);
+    const lockRef = doc(db, 'device_locks', emailHash);
+    const idLockRef = doc(db, 'payment_id_locks', paymentId);
+
+    if (action === 'approve') {
+      await updateDoc(emailRef, {
+        activeDeviceId,
+        paymentMethod: 'razorpay',
+        status: 'verified',
+        adminApproved: true,
+        entitlementToken: record.entitlementToken || '',
+        premiumExpiresAt: expiresIso,
+        updatedAt: serverTimestamp()
+      });
+
+      const lockSnap = await getDoc(lockRef);
+      if (lockSnap.exists()) {
+        await updateDoc(lockRef, {
+          activeDeviceId,
+          paymentId,
+          paymentMethod: 'razorpay',
+          entitlementToken: record.entitlementToken || '',
+          adminApproved: true,
+          premiumExpiresAt: expiresIso,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(lockRef, {
+          emailHash,
+          activeDeviceId,
+          paymentId,
+          paymentMethod: 'razorpay',
+          entitlementToken: record.entitlementToken || '',
+          adminApproved: true,
+          premiumExpiresAt: expiresIso,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+
+      const idLockSnap = await getDoc(idLockRef);
+      if (idLockSnap.exists()) {
+        await updateDoc(idLockRef, {
+          activeDeviceId,
+          entitlementToken: record.entitlementToken || '',
+          adminApproved: true,
+          premiumExpiresAt: expiresIso,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(idLockRef, {
+          paymentId,
+          emailHash,
+          activeDeviceId,
+          entitlementToken: record.entitlementToken || '',
+          adminApproved: true,
+          premiumExpiresAt: expiresIso,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      return { ok: true };
+    }
+
+    await updateDoc(emailRef, {
+      status: 'rejected',
+      adminApproved: false,
+      premiumExpiresAt: '',
+      updatedAt: serverTimestamp()
+    });
+    await deleteDoc(lockRef).catch(() => {});
+    await deleteDoc(idLockRef).catch(() => {});
+    return { ok: true };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `payment_emails/${paymentId}`);
   }
 }
 

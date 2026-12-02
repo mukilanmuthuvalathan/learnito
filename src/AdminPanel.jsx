@@ -19,11 +19,13 @@ import { useAuth } from './AuthContext.jsx';
 import {
   ADMIN_EMAIL,
   FIREBASE_PROJECT_ID,
+  adminManagePaymentEmailLicense,
   adminUpdateUserSubscription,
   auth,
   isAdminEmail,
   isVerifiedCloudPaymentId,
-  subscribeToAllUsersForAdmin
+  subscribeToAllUsersForAdmin,
+  subscribeToPaymentEmailsForAdmin
 } from './firebase';
 import {
   FREE_MONTHLY_NOTE_LIMIT,
@@ -130,8 +132,9 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   const [activeTab, setActiveTab] = useState('accounts'); // 'accounts' | 'devices' | 'platform'
   const [snapshot, setSnapshot] = useState(getAdminSnapshot);
 
-  // Cloud Firestore user directory state
+  // Cloud Firestore user directory & Razorpay payment-email licenses state
   const [cloudUsers, setCloudUsers] = useState([]);
+  const [paymentLicenses, setPaymentLicenses] = useState([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [cloudError, setCloudError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -159,13 +162,14 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   useEffect(() => {
     if (!authorized || !isVerifiedAdminGmail) {
       setCloudUsers([]);
+      setPaymentLicenses([]);
       setCloudLoading(false);
       return undefined;
     }
 
     setCloudLoading(true);
     setCloudError('');
-    const unsubscribe = subscribeToAllUsersForAdmin(
+    const unsubscribeUsers = subscribeToAllUsersForAdmin(
       (users) => {
         setCloudUsers(users);
         setCloudLoading(false);
@@ -176,11 +180,25 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
       }
     );
 
-    return () => unsubscribe();
+    const unsubscribeLicenses = subscribeToPaymentEmailsForAdmin(
+      (records) => {
+        setPaymentLicenses(records);
+      },
+      () => {
+        // Ignore non-fatal subscription error
+      }
+    );
+
+    return () => {
+      unsubscribeUsers();
+      unsubscribeLicenses();
+    };
   }, [authorized, isVerifiedAdminGmail]);
 
   const metrics = useMemo(() => {
     const activeCloudPremium = cloudUsers.filter(isUserPremiumActive);
+    const activePaymentLicenses = paymentLicenses.filter((rec) => rec.status === 'verified');
+    const pendingPaymentLicenses = paymentLicenses.filter((rec) => rec.status === 'pending');
     const pendingPayments = cloudUsers.filter((u) => Boolean(u.pendingPaymentId));
     const razorpayPremium = activeCloudPremium.filter((u) => u.paymentMethod === 'razorpay');
     const localPremiumDevices = snapshot.devices.filter((d) => d.premiumActive).length;
@@ -188,14 +206,16 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
 
     return {
       totalUsers: cloudUsers.length,
-      activePremium: isVerifiedAdminGmail ? activeCloudPremium.length : localPremiumDevices,
-      pendingCount: pendingPayments.length,
-      razorpayCount: razorpayPremium.length,
+      activePremium: isVerifiedAdminGmail
+        ? activeCloudPremium.length + activePaymentLicenses.length
+        : localPremiumDevices,
+      pendingCount: pendingPayments.length + pendingPaymentLicenses.length,
+      razorpayCount: razorpayPremium.length + activePaymentLicenses.length,
       codesCount: snapshot.codes.length,
       localDevicesCount: snapshot.devices.length,
       localMonthlyNotes
     };
-  }, [cloudUsers, isVerifiedAdminGmail, snapshot]);
+  }, [cloudUsers, paymentLicenses, isVerifiedAdminGmail, snapshot]);
 
   const filteredUsers = useMemo(() => {
     const queryText = searchQuery.trim().toLowerCase();
@@ -315,6 +335,28 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
       }
     } catch (err) {
       setError(err?.message || 'Could not update user subscription in Firestore.');
+    } finally {
+      setBusyUid('');
+    }
+  }
+
+  async function handlePaymentLicenseAction(record, action) {
+    setBusyUid(`${record.paymentId}:${action}`);
+    setError('');
+    setMessage('');
+    try {
+      const res = await adminManagePaymentEmailLicense(record, action);
+      if (!res.ok) {
+        setError(res.error || 'Could not update payment license.');
+      } else {
+        setMessage(
+          action === 'approve'
+            ? `Approved & locked ${record.email} (${record.paymentId}) to device ${record.activeDeviceId}.`
+            : `Revoked single-device lock for ${record.email} (${record.paymentId}).`
+        );
+      }
+    } catch (err) {
+      setError(err?.message || 'Could not update payment email license.');
     } finally {
       setBusyUid('');
     }
@@ -924,6 +966,118 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                     </table>
                   </div>
                 )}
+
+                <div className="admin-card-clean admin-payment-licenses-card">
+                  <div className="admin-payment-licenses-head">
+                    <div>
+                      <h2>Razorpay Payment Emails &amp; Single-Device Locks</h2>
+                      <p className="muted">
+                        Saved payer emails from {RAZORPAY_PREMIUM_LINK}. Each verified email is
+                        strictly locked to one device ID and blocked on all other devices.
+                      </p>
+                    </div>
+                  </div>
+                  {paymentLicenses.length === 0 ? (
+                    <p className="muted">
+                      No standalone Razorpay payment email submissions recorded yet.
+                    </p>
+                  ) : (
+                    <div className="admin-table-wrap">
+                      <table className="admin-users-table">
+                        <thead>
+                          <tr>
+                            <th>Payer Email</th>
+                            <th>Payment ID &amp; Status</th>
+                            <th>Locked Device ID</th>
+                            <th className="admin-th-actions">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {paymentLicenses.map((license) => {
+                            const isBusy = busyUid.startsWith(`${license.paymentId}:`);
+                            const isVerified = license.status === 'verified';
+                            return (
+                              <tr key={license.paymentId}>
+                                <td>
+                                  <div className="admin-user-identity">
+                                    <strong>{license.email || 'Unknown email'}</strong>
+                                    <span className="admin-user-meta">
+                                      Updated {formatShortDate(license.updatedAt || license.createdAt)}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td>
+                                  <div className="admin-status-cell">
+                                    <strong
+                                      className={
+                                        isVerified
+                                          ? 'status-text-active'
+                                          : license.status === 'rejected'
+                                            ? 'status-text-free'
+                                            : 'status-text-warn'
+                                      }
+                                    >
+                                      {isVerified
+                                        ? 'Verified & Locked'
+                                        : license.status === 'rejected'
+                                          ? 'Revoked'
+                                          : 'Pending confirmation'}
+                                    </strong>
+                                    <span className="admin-user-meta">{license.paymentId}</span>
+                                  </div>
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="admin-copy-mono"
+                                    onClick={() =>
+                                      handleCopyValue(`lic-${license.paymentId}`, license.activeDeviceId)
+                                    }
+                                    title="Click to copy locked Device ID"
+                                  >
+                                    <Smartphone size={13} />
+                                    <span>{license.activeDeviceId}</span>
+                                    {copiedId === `lic-${license.paymentId}` ? (
+                                      <Check size={13} />
+                                    ) : (
+                                      <Copy size={13} />
+                                    )}
+                                  </button>
+                                </td>
+                                <td className="admin-td-actions">
+                                  <div className="admin-row-actions">
+                                    {!isVerified ? (
+                                      <button
+                                        type="button"
+                                        className="admin-row-btn primary"
+                                        disabled={isBusy}
+                                        onClick={() => handlePaymentLicenseAction(license, 'approve')}
+                                      >
+                                        <ShieldCheck size={14} />
+                                        Approve &amp; Lock Device
+                                      </button>
+                                    ) : null}
+                                    {license.status !== 'rejected' && (
+                                      <button
+                                        type="button"
+                                        className="admin-row-btn danger"
+                                        disabled={isBusy}
+                                        onClick={() => handlePaymentLicenseAction(license, 'revoke')}
+                                      >
+                                        <ShieldOff size={14} />
+                                        Revoke Lock
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </>
             )}
           </section>

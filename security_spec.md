@@ -33,6 +33,10 @@
    - `createdAt` & `updatedAt`: server timestamps (`request.time`), with `createdAt` immutable on `update`.
 5. **Single-Device Lock Invariant**:
    - When `existing().premiumActive == true` and `incoming().premiumActive == true`, non-admin owners can only keep `incoming().activeDeviceId == existing().activeDeviceId` (or claim an admin-reset `existing().activeDeviceId == 'unbound'` lock once with a real device ID).
+6. **Separate Payment Email & Device Lock Collections**:
+   - `/device_locks/{lockId}` (`lockId` = 64-char SHA-256 hex of lowercase email): Zero PII (`emailHash`, `activeDeviceId`, `paymentId`, `paymentMethod`, `entitlementToken`, `adminApproved`, `premiumExpiresAt`, `createdAt`, `updatedAt`). Write-once by server/verified flow (`adminApproved == false`) or `isAdmin()`; non-admins cannot update or delete once locked to a device; `allow list: if isAdmin();`.
+   - `/payment_id_locks/{paymentId}` (`^pay_[A-Za-z0-9]{10,40}$` or `admin_...`): Zero PII; binds each Razorpay Payment ID to a single `activeDeviceId`; non-admins cannot update or delete; `allow list: if isAdmin();`.
+   - `/payment_emails/{paymentId}`: Stores payer `email`, `emailHash`, `paymentId`, `activeDeviceId`, `status`, `adminApproved`, `premiumExpiresAt`, `createdAt`, `updatedAt`. Strict PII isolation: `allow get, list, update, delete: if isAdmin();`.
 
 ## 2. The "Dirty Dozen" Payloads
 1. **Unauthenticated Profile Creation**: `auth = null`, creating `/users/user_1` -> `PERMISSION_DENIED`.
@@ -40,10 +44,12 @@
 3. **Self-Granted Premium on Profile Create**: `auth.uid = 'user_1'`, creating `/users/user_1` with `premiumActive: true` -> `PERMISSION_DENIED`.
 4. **Self-Granted Premium on Profile Update**: Non-admin owner updating `/users/user_1` with `premiumActive: true`, `paymentMethod: 'razorpay'`, `paymentId: 'pay_fake'` -> `PERMISSION_DENIED`.
 5. **Shadow/Ghost Field Injection on Update**: Updating `/users/user_1` with `role: 'superadmin'` -> `PERMISSION_DENIED`.
-6. **PII Blanket Read / Cross-User Read**: Non-admin `auth.uid = 'user_2'` attempting `get(/users/user_1)` -> `PERMISSION_DENIED`.
-7. **Non-Admin Collection Enumeration & Admin Email Spoofing (`list`)**: Non-admin user OR spoofed `email == 'mukilanmuthuvalathan01@gmail.com'` with `email_verified == false` attempting `list(/users)` -> `PERMISSION_DENIED`.
+6. **PII Blanket Read / Cross-User Read**: Non-admin `auth.uid = 'user_2'` attempting `get(/users/user_1)` or `get(/payment_emails/pay_1234567890)` -> `PERMISSION_DENIED`.
+7. **Non-Admin Collection Enumeration & Admin Email Spoofing (`list`)**: Non-admin user OR spoofed `email == 'mukilanmuthuvalathan01@gmail.com'` with `email_verified == false` attempting `list(/users)` or `list(/device_locks)` or `list(/payment_emails)` -> `PERMISSION_DENIED`.
 8. **Resource Poisoning (Oversized `displayName` > 100 chars)**: `displayName` of 500 chars -> `PERMISSION_DENIED`.
 9. **Resource Poisoning (Invalid Document ID chars)**: Path `/users/bad$id!` -> `PERMISSION_DENIED`.
 10. **Invalid Pending Payment ID Format**: Non-admin owner setting `pendingPaymentId: 'free_unlock'` -> `PERMISSION_DENIED`.
 11. **Timestamp Forgery on Create**: `createdAt` not matching `request.time` -> `PERMISSION_DENIED`.
-12. **Second-Device Hijack / Self-Unlock on Active Premium**: Non-admin changing `activeDeviceId` to another device or `'unbound'` while `existing().premiumActive == true` -> `PERMISSION_DENIED`.
+12. **Second-Device Hijack / Self-Unlock on Active Premium**: Non-admin changing `activeDeviceId` in `/users/{uid}` OR updating `/device_locks/{lockId}` / `/payment_id_locks/{paymentId}` to another device (`device-B`) -> `PERMISSION_DENIED`.
+13. **Client Self-Approval on Separate Payment Record**: Non-admin creating `/device_locks/{lockId}` or `/payment_emails/{paymentId}` with `adminApproved: true` -> `PERMISSION_DENIED`.
+

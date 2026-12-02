@@ -4594,5 +4594,80 @@ body {
   background: #1e293b;
 }
 
+.razorpay-email-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.razorpay-email-label {
+  align-items: center;
+  color: #1e3a8a;
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 700;
+  gap: 5px;
+}
+
+.razorpay-email-field input {
+  background: #ffffff;
+  border: 1.5px solid #bfdbfe;
+  border-radius: 10px;
+  color: #0f172a;
+  font-size: 0.85rem;
+  min-height: 40px;
+  padding: 0 11px;
+  width: 100%;
+}
+
+.razorpay-email-field input:focus {
+  border-color: #2563eb;
+  outline: none;
+}
+
+.razorpay-pending-notice-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.razorpay-check-status-btn {
+  align-items: center;
+  align-self: flex-start;
+  background: #ffffff;
+  border: 1px solid #93c5fd;
+  border-radius: 9px;
+  color: #1d4ed8;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 700;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.razorpay-check-status-btn:hover {
+  background: #eff6ff;
+}
+
+.admin-payment-licenses-card {
+  margin-top: 20px;
+}
+
+.admin-payment-licenses-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.admin-payment-licenses-head h2 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+
 
 

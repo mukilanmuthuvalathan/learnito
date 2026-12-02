@@ -19,6 +19,24 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSha256Id(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidPaymentDocId(id) {
+      return id is string
+        && id.size() >= 6
+        && id.size() <= 128
+        && id.matches('^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40})$');
+    }
+
+    function isValidEntitlementToken(token) {
+      return token is string
+        && token.size() >= 40
+        && token.size() <= 1024
+        && token.matches('^[A-Za-z0-9_\\-]+\\.[A-Za-z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -112,6 +130,135 @@ service cloud.firestore {
         && incoming().paymentId == existing().paymentId;
     }
 
+    function isValidDeviceLock(data, lockId) {
+      return data.keys().hasAll([
+          'emailHash',
+          'activeDeviceId',
+          'paymentId',
+          'paymentMethod',
+          'entitlementToken',
+          'adminApproved',
+          'premiumExpiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'emailHash',
+          'activeDeviceId',
+          'paymentId',
+          'paymentMethod',
+          'entitlementToken',
+          'adminApproved',
+          'premiumExpiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSha256Id(data.emailHash)
+        && data.emailHash == lockId
+        && isValidId(data.activeDeviceId)
+        && data.paymentId is string
+        && data.paymentId.size() >= 6
+        && data.paymentId.size() <= 128
+        && data.paymentId.matches('^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40}|LA-[a-zA-Z0-9]{6,24})$')
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1
+        && data.paymentMethod.size() <= 24
+        && (data.paymentMethod == 'razorpay' || data.paymentMethod == 'whatsapp')
+        && data.entitlementToken is string
+        && data.entitlementToken.size() <= 1024
+        && data.adminApproved is bool
+        && data.premiumExpiresAt is string
+        && data.premiumExpiresAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentIdLock(data, paymentId) {
+      return data.keys().hasAll([
+          'paymentId',
+          'emailHash',
+          'activeDeviceId',
+          'entitlementToken',
+          'adminApproved',
+          'premiumExpiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'paymentId',
+          'emailHash',
+          'activeDeviceId',
+          'entitlementToken',
+          'adminApproved',
+          'premiumExpiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidPaymentDocId(data.paymentId)
+        && data.paymentId == paymentId
+        && isValidSha256Id(data.emailHash)
+        && isValidId(data.activeDeviceId)
+        && data.entitlementToken is string
+        && data.entitlementToken.size() <= 1024
+        && data.adminApproved is bool
+        && data.premiumExpiresAt is string
+        && data.premiumExpiresAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentEmailRecord(data, paymentId) {
+      return data.keys().hasAll([
+          'paymentId',
+          'emailHash',
+          'email',
+          'activeDeviceId',
+          'paymentMethod',
+          'status',
+          'adminApproved',
+          'entitlementToken',
+          'premiumExpiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'paymentId',
+          'emailHash',
+          'email',
+          'activeDeviceId',
+          'paymentMethod',
+          'status',
+          'adminApproved',
+          'entitlementToken',
+          'premiumExpiresAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidPaymentDocId(data.paymentId)
+        && data.paymentId == paymentId
+        && isValidSha256Id(data.emailHash)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && isValidId(data.activeDeviceId)
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1
+        && data.paymentMethod.size() <= 24
+        && (data.paymentMethod == 'razorpay' || data.paymentMethod == 'whatsapp')
+        && data.status is string
+        && data.status.size() >= 1
+        && data.status.size() <= 24
+        && (data.status == 'pending' || data.status == 'verified' || data.status == 'rejected')
+        && data.adminApproved is bool
+        && data.entitlementToken is string
+        && data.entitlementToken.size() <= 1024
+        && data.premiumExpiresAt is string
+        && data.premiumExpiresAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -175,6 +322,110 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /device_locks/{lockId} {
+      allow get: if isValidSha256Id(lockId);
+      allow list: if isAdmin();
+
+      allow create: if isValidSha256Id(lockId)
+        && isValidDeviceLock(incoming(), lockId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (incoming().adminApproved == false
+            && incoming().activeDeviceId != 'unbound'
+            && isValidEntitlementToken(incoming().entitlementToken))
+        );
+
+      allow update: if isAdmin()
+        && isValidSha256Id(lockId)
+        && isValidDeviceLock(incoming(), lockId)
+        && incoming().emailHash == existing().emailHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeDeviceId',
+          'paymentId',
+          'paymentMethod',
+          'entitlementToken',
+          'adminApproved',
+          'premiumExpiresAt',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidSha256Id(lockId) && isAdmin();
+    }
+
+    match /payment_id_locks/{paymentId} {
+      allow get: if isValidPaymentDocId(paymentId);
+      allow list: if isAdmin();
+
+      allow create: if isValidPaymentDocId(paymentId)
+        && isValidPaymentIdLock(incoming(), paymentId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (incoming().adminApproved == false
+            && incoming().activeDeviceId != 'unbound'
+            && isValidEntitlementToken(incoming().entitlementToken))
+        );
+
+      allow update: if isAdmin()
+        && isValidPaymentDocId(paymentId)
+        && isValidPaymentIdLock(incoming(), paymentId)
+        && incoming().paymentId == existing().paymentId
+        && incoming().emailHash == existing().emailHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeDeviceId',
+          'entitlementToken',
+          'adminApproved',
+          'premiumExpiresAt',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidPaymentDocId(paymentId) && isAdmin();
+    }
+
+    match /payment_emails/{paymentId} {
+      allow get: if isValidPaymentDocId(paymentId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidPaymentDocId(paymentId)
+        && isValidPaymentEmailRecord(incoming(), paymentId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (incoming().adminApproved == false
+            && incoming().activeDeviceId != 'unbound'
+            && (incoming().status == 'pending'
+              || (incoming().status == 'verified' && isValidEntitlementToken(incoming().entitlementToken))))
+        );
+
+      allow update: if isAdmin()
+        && isValidPaymentDocId(paymentId)
+        && isValidPaymentEmailRecord(incoming(), paymentId)
+        && incoming().paymentId == existing().paymentId
+        && incoming().emailHash == existing().emailHash
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeDeviceId',
+          'paymentMethod',
+          'status',
+          'adminApproved',
+          'entitlementToken',
+          'premiumExpiresAt',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidPaymentDocId(paymentId) && isAdmin();
     }
   }
 }

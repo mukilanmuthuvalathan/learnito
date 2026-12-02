@@ -105,12 +105,242 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DeviceLock": {
+      "title": "DeviceLock",
+      "description": "Zero-PII email-hash to single-device Premium license lock preventing any second device from reusing a paid email.",
+      "type": "object",
+      "properties": {
+        "emailHash": {
+          "type": "string",
+          "description": "SHA-256 lowercase hex digest of the normalized payer email.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "activeDeviceId": {
+          "type": "string",
+          "description": "Single device identifier locked to this paid email.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paymentId": {
+          "type": "string",
+          "description": "Razorpay payment ID or admin grant reference.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40}|LA-[a-zA-Z0-9]{6,24})$"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment channel.",
+          "enum": ["razorpay", "whatsapp"],
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "entitlementToken": {
+          "type": "string",
+          "description": "Server-signed HMAC token proving verified payment for this emailHash and device.",
+          "maxLength": 1024
+        },
+        "adminApproved": {
+          "type": "boolean",
+          "description": "Whether a verified Learnito AI admin explicitly approved this device lock."
+        },
+        "premiumExpiresAt": {
+          "type": "string",
+          "description": "ISO expiration timestamp for 28-day Premium access.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "emailHash",
+        "activeDeviceId",
+        "paymentId",
+        "paymentMethod",
+        "entitlementToken",
+        "adminApproved",
+        "premiumExpiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentIdLock": {
+      "title": "PaymentIdLock",
+      "description": "Zero-PII lock binding each Razorpay Payment ID to a single device ID.",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "description": "Razorpay Payment ID or admin reference.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40})$"
+        },
+        "emailHash": {
+          "type": "string",
+          "description": "SHA-256 lowercase hex digest of the payer email.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "activeDeviceId": {
+          "type": "string",
+          "description": "Single device identifier locked to this Payment ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entitlementToken": {
+          "type": "string",
+          "description": "Server-signed HMAC token proving verified payment.",
+          "maxLength": 1024
+        },
+        "adminApproved": {
+          "type": "boolean",
+          "description": "Whether approved by a verified Learnito AI admin."
+        },
+        "premiumExpiresAt": {
+          "type": "string",
+          "description": "ISO expiration timestamp.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "paymentId",
+        "emailHash",
+        "activeDeviceId",
+        "entitlementToken",
+        "adminApproved",
+        "premiumExpiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentEmailRecord": {
+      "title": "PaymentEmailRecord",
+      "description": "Admin-isolated payment receipt log saving the payer email, payment ID, and single device lock.",
+      "type": "object",
+      "properties": {
+        "paymentId": {
+          "type": "string",
+          "description": "Razorpay Payment ID or admin reference.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^(pay_[A-Za-z0-9]{10,40}|admin_[a-zA-Z0-9]{4,40})$"
+        },
+        "emailHash": {
+          "type": "string",
+          "description": "SHA-256 lowercase hex digest of the payer email.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Saved payer email address associated with this payment.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "activeDeviceId": {
+          "type": "string",
+          "description": "Single device ID bound to this payment.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment channel.",
+          "enum": ["razorpay", "whatsapp"],
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "status": {
+          "type": "string",
+          "description": "Verification status.",
+          "enum": ["pending", "verified", "rejected"],
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "adminApproved": {
+          "type": "boolean",
+          "description": "Whether explicitly approved by verified Admin."
+        },
+        "entitlementToken": {
+          "type": "string",
+          "description": "Server-signed HMAC token when Razorpay API confirmed payment.",
+          "maxLength": 1024
+        },
+        "premiumExpiresAt": {
+          "type": "string",
+          "description": "ISO expiration timestamp for 28-day Premium access.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "paymentId",
+        "emailHash",
+        "email",
+        "activeDeviceId",
+        "paymentMethod",
+        "status",
+        "adminApproved",
+        "entitlementToken",
+        "premiumExpiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
       "description": "Owner-only user profile documents with single-device Premium lock."
+    },
+    "/device_locks/{lockId}": {
+      "schema": "DeviceLock",
+      "description": "Zero-PII email-hash single-device Premium locks enforcing one device per paid email."
+    },
+    "/payment_id_locks/{paymentId}": {
+      "schema": "PaymentIdLock",
+      "description": "Zero-PII Payment ID locks enforcing one device per Razorpay Payment ID."
+    },
+    "/payment_emails/{paymentId}": {
+      "schema": "PaymentEmailRecord",
+      "description": "Admin-only payer email records linked to payment IDs and single devices."
     }
   }
 }

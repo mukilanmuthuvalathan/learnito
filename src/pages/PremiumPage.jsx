@@ -16,11 +16,11 @@ const SECTIONS = [
   },
   {
     title: 'Verified Razorpay payment',
-    body: 'Pay directly via Razorpay without needing to sign in, and verify your Payment ID (pay_...) to unlock 28-day Premium on this device.'
+    body: 'Pay directly via Razorpay without needing to sign in. Enter your payment email and verify your Payment ID (pay_...) to save your email and unlock 28-day Premium on this device.'
   },
   {
     title: 'Single-device access',
-    body: 'Premium unlocks only after your payment is verified and stays bound to the single device used during activation.'
+    body: 'Your saved payment email and license stay strictly locked to the single device used during activation. No other device can use it, even with the same email.'
   }
 ];
 
