@@ -14,36 +14,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from './AuthContext.jsx';
 
-function GmailIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-      className="gmail-svg-icon"
-    >
-      <path
-        fill="#EA4335"
-        d="M12 10.2v3.9h5.5c-.24 1.26-.96 2.33-2.04 3.05l3.3 2.56c1.92-1.77 3.03-4.38 3.03-7.47 0-.72-.06-1.41-.19-2.04H12z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 22c2.75 0 5.06-.91 6.75-2.47l-3.3-2.56c-.91.61-2.08.98-3.45.98-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64A10 10 0 0 0 12 22z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M6.3 13.75A5.98 5.98 0 0 1 5.98 12c0-.61.11-1.2.32-1.75V7.61H2.89A10 10 0 0 0 2 12c0 1.61.39 3.14 1.08 4.39l3.22-2.64z"
-      />
-      <path
-        fill="#4285F4"
-        d="M12 6.05c1.5 0 2.84.52 3.9 1.53l2.92-2.92C17.05 3.02 14.75 2 12 2A10 10 0 0 0 2.89 7.61l3.41 2.64c.8-2.41 3.05-4.2 5.7-4.2z"
-      />
-    </svg>
-  );
-}
-
 export function AuthTopbarControls() {
   const { user, openAuthModal, logoutUser } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -130,7 +100,7 @@ export function AuthTopbarControls() {
                   <span>{user.email}</span>
                   <span className="profile-provider-badge">
                     <ShieldCheck size={12} />
-                    {user.provider === 'google.com' ? 'Google Account' : 'Email Account'}
+                    Email Account
                   </span>
                 </div>
               </div>
@@ -158,7 +128,7 @@ export function AuthTopbarControls() {
                 </span>
                 <div className="profile-dropdown-identity">
                   <strong>Welcome to Learnito AI</strong>
-                  <span>Sign in with Google or email</span>
+                  <span>Sign in with your email</span>
                 </div>
               </div>
 
@@ -204,10 +174,8 @@ export function AuthModal() {
     authNotice,
     setModalMode,
     closeAuthModal,
-    signInWithGmail,
     signInWithEmail,
-    signUpWithEmail,
-    mapFirebaseAuthError
+    signUpWithEmail
   } = useAuth();
 
   const [name, setName] = useState('');
@@ -215,7 +183,6 @@ export function AuthModal() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [googleNotice, setGoogleNotice] = useState('');
   const [suggestSignUp, setSuggestSignUp] = useState(false);
   const [busy, setBusy] = useState(false);
   const emailInputRef = useRef(null);
@@ -227,7 +194,6 @@ export function AuthModal() {
 
   useEffect(() => {
     if (!modalOpen) {
-      setGoogleNotice('');
       setShowPassword(false);
       return undefined;
     }
@@ -244,33 +210,9 @@ export function AuthModal() {
 
   const isSignUp = modalMode === 'signup';
 
-  async function handleGoogleClick() {
-    setError('');
-    setGoogleNotice('');
-    setSuggestSignUp(false);
-    setBusy(true);
-    try {
-      await signInWithGmail();
-    } catch (err) {
-      if (String(err?.code || '') === 'auth/unauthorized-domain') {
-        setGoogleNotice(
-          'Google sign-in is being activated on this domain. Use Email & Password below to sign in right away.'
-        );
-        window.setTimeout(() => {
-          emailInputRef.current?.focus();
-        }, 50);
-      } else {
-        setError(mapFirebaseAuthError(err));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleFormSubmit(event) {
     event.preventDefault();
     setError('');
-    setGoogleNotice('');
     setSuggestSignUp(false);
     setBusy(true);
     try {
@@ -349,26 +291,6 @@ export function AuthModal() {
           </button>
         </div>
 
-        <button
-          type="button"
-          className="auth-gmail-button"
-          onClick={handleGoogleClick}
-          disabled={busy}
-        >
-          {busy ? <Loader2 size={18} className="spin" /> : <GmailIcon />}
-          <span>{isSignUp ? 'Sign up with Google' : 'Continue with Google'}</span>
-        </button>
-
-        {googleNotice && (
-          <p className="auth-info-notice auth-google-notice" role="status">
-            {googleNotice}
-          </p>
-        )}
-
-        <div className="auth-divider">
-          <span>or {isSignUp ? 'sign up with email' : 'continue with email'}</span>
-        </div>
-
         <form className="auth-form" onSubmit={handleFormSubmit} noValidate>
           {isSignUp && (
             <div className="auth-field">
@@ -394,7 +316,7 @@ export function AuthModal() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@gmail.com"
+              placeholder="you@example.com"
               maxLength={254}
               autoComplete="email"
               required

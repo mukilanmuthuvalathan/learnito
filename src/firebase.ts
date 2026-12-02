@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -45,69 +45,9 @@ export function isHostnameAuthorizedInList(
   });
 }
 
-export interface GoogleAuthDomainStatus {
-  authorized: boolean;
-  hostname: string;
-  authorizedDomains: string[];
-  checked: boolean;
-}
-
-let cachedDomainStatus: GoogleAuthDomainStatus | null = null;
-let inflightDomainCheck: Promise<GoogleAuthDomainStatus> | null = null;
-
-export async function checkGoogleAuthDomainStatus(
-  forceRefresh = false
-): Promise<GoogleAuthDomainStatus> {
-  if (typeof window === 'undefined') {
-    return { authorized: true, hostname: '', authorizedDomains: [], checked: false };
-  }
-
-  const hostname = window.location.hostname || '';
-  if (!forceRefresh && cachedDomainStatus && cachedDomainStatus.hostname === hostname) {
-    return cachedDomainStatus;
-  }
-
-  if (!forceRefresh && inflightDomainCheck) {
-    return inflightDomainCheck;
-  }
-
-  const runCheck = async (): Promise<GoogleAuthDomainStatus> => {
-    try {
-      const url = `https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=${encodeURIComponent(
-        firebaseConfig.apiKey
-      )}`;
-      const response = await fetch(url, { method: 'GET', cache: 'no-store' });
-      if (!response.ok) {
-        return { authorized: true, hostname, authorizedDomains: [], checked: false };
-      }
-      const data = (await response.json()) as { authorizedDomains?: unknown };
-      const domains = Array.isArray(data?.authorizedDomains)
-        ? data.authorizedDomains.map((d) => String(d || '').trim()).filter(Boolean)
-        : [];
-      const status: GoogleAuthDomainStatus = {
-        authorized: isHostnameAuthorizedInList(hostname, domains),
-        hostname,
-        authorizedDomains: domains,
-        checked: true
-      };
-      cachedDomainStatus = status;
-      return status;
-    } catch {
-      return { authorized: true, hostname, authorizedDomains: [], checked: false };
-    } finally {
-      inflightDomainCheck = null;
-    }
-  };
-
-  inflightDomainCheck = runCheck();
-  return inflightDomainCheck;
-}
-
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',
@@ -229,7 +169,7 @@ export function sanitizeUserProfilePayload(raw: {
   const displayName = rawName.slice(0, 100);
   const photoURL = String(raw.photoURL || '').trim().slice(0, 500);
   const provider: 'google.com' | 'password' =
-    raw.providerId === 'password' ? 'password' : 'google.com';
+    raw.providerId === 'google.com' ? 'google.com' : 'password';
 
   const activeDeviceId = sanitizeDeviceIdForRules(raw.activeDeviceId);
   const premiumActive = Boolean(raw.premiumActive && activeDeviceId.length >= 1);
@@ -284,7 +224,7 @@ export function validateSignUpFields(input: {
     return { ok: false, error: 'Full name must be 100 characters or fewer.' };
   }
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-    return { ok: false, error: 'Please enter a valid Gmail or email address.' };
+    return { ok: false, error: 'Please enter a valid email address.' };
   }
   if (!password || password.length < 6) {
     return { ok: false, error: 'Password must be at least 6 characters long.' };
@@ -300,7 +240,7 @@ export function validateSignInFields(input: {
   const password = String(input.password || '');
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { ok: false, error: 'Please enter a valid Gmail or email address.' };
+    return { ok: false, error: 'Please enter a valid email address.' };
   }
   if (!password) {
     return { ok: false, error: 'Please enter your password.' };
@@ -320,9 +260,7 @@ export async function syncAuthenticatedUserProfile(user: {
 }) {
   if (!user?.uid || !user?.email) return null;
 
-  const primaryProvider =
-    user.providerOverride ||
-    (user.providerData?.some((p) => p.providerId === 'google.com') ? 'google.com' : 'password');
+  const primaryProvider: 'google.com' | 'password' = user.providerOverride || 'password';
 
   const sanitized = sanitizeUserProfilePayload({
     uid: user.uid,
@@ -553,7 +491,7 @@ export function subscribeToAllUsersForAdmin(
             email: String(data.email || ''),
             displayName: String(data.displayName || 'Student'),
             photoURL: String(data.photoURL || ''),
-            provider: (data.provider === 'password' ? 'password' : 'google.com') as 'google.com' | 'password',
+            provider: (data.provider === 'google.com' ? 'google.com' : 'password') as 'google.com' | 'password',
             premiumActive: Boolean(data.premiumActive),
             premiumExpiresAt: String(data.premiumExpiresAt || ''),
             activeDeviceId: String(data.activeDeviceId || ''),
@@ -595,7 +533,7 @@ export async function adminUpdateUserSubscription(
   if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
     return {
       ok: false,
-      error: `Please sign in with the verified Admin Gmail (${ADMIN_EMAIL}) to manage cloud user subscriptions.`
+      error: `Please sign in with the verified Admin email (${ADMIN_EMAIL}) to manage cloud user subscriptions.`
     };
   }
 
@@ -960,7 +898,7 @@ export async function adminManagePaymentEmailLicense(
   if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
     return {
       ok: false,
-      error: `Please sign in with the verified Admin Gmail (${ADMIN_EMAIL}) to manage payment licenses.`
+      error: `Please sign in with the verified Admin email (${ADMIN_EMAIL}) to manage payment licenses.`
     };
   }
 

@@ -12,13 +12,11 @@ import {
   ShieldCheck,
   ShieldOff,
   Smartphone,
-  Sparkles,
-  UserCheck
+  Sparkles
 } from 'lucide-react';
 import { useAuth } from './AuthContext.jsx';
 import {
   ADMIN_EMAIL,
-  FIREBASE_PROJECT_ID,
   adminManagePaymentEmailLicense,
   adminUpdateUserSubscription,
   auth,
@@ -111,14 +109,12 @@ async function copyText(text) {
 export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   const {
     user: authUser,
-    googleAuthAvailable,
-    recheckGoogleAuthDomain,
-    signInWithGmail,
+    signInWithEmail,
     logoutUser,
     mapFirebaseAuthError
   } = useAuth();
 
-  const isVerifiedAdminGmail = Boolean(
+  const isVerifiedAdminCloud = Boolean(
     auth.currentUser &&
       auth.currentUser.emailVerified &&
       isAdminEmail(auth.currentUser.email) &&
@@ -129,6 +125,9 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   const [passwordAuthorized, setPasswordAuthorized] = useState(
     () => sessionStorage.getItem(ADMIN_SESSION_KEY) === ADMIN_PASSWORD
   );
+  const [adminCloudEmail, setAdminCloudEmail] = useState(ADMIN_EMAIL);
+  const [adminCloudPassword, setAdminCloudPassword] = useState('');
+  const [cloudConnecting, setCloudConnecting] = useState(false);
   const [activeTab, setActiveTab] = useState('accounts'); // 'accounts' | 'devices' | 'platform'
   const [snapshot, setSnapshot] = useState(getAdminSnapshot);
 
@@ -140,7 +139,6 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'premium' | 'free' | 'razorpay' | 'unbound'
   const [busyUid, setBusyUid] = useState('');
-  const [gmailSigningIn, setGmailSigningIn] = useState(false);
 
   // Device ID code generator state
   const [deviceId, setDeviceId] = useState('');
@@ -151,16 +149,11 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
   // Feedback alerts
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [needsDomainAllowlist, setNeedsDomainAllowlist] = useState(false);
-  const [recheckingDomain, setRecheckingDomain] = useState(false);
 
-  const authorized = passwordAuthorized || isVerifiedAdminGmail;
-  const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'learnitoai.vercel.app';
-  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
-  const showDomainSetupGuide = needsDomainAllowlist || !googleAuthAvailable;
+  const authorized = passwordAuthorized || isVerifiedAdminCloud;
 
   useEffect(() => {
-    if (!authorized || !isVerifiedAdminGmail) {
+    if (!authorized || !isVerifiedAdminCloud) {
       setCloudUsers([]);
       setPaymentLicenses([]);
       setCloudLoading(false);
@@ -193,7 +186,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
       unsubscribeUsers();
       unsubscribeLicenses();
     };
-  }, [authorized, isVerifiedAdminGmail]);
+  }, [authorized, isVerifiedAdminCloud]);
 
   const metrics = useMemo(() => {
     const activeCloudPremium = cloudUsers.filter(isUserPremiumActive);
@@ -206,7 +199,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
 
     return {
       totalUsers: cloudUsers.length,
-      activePremium: isVerifiedAdminGmail
+      activePremium: isVerifiedAdminCloud
         ? activeCloudPremium.length + activePaymentLicenses.length
         : localPremiumDevices,
       pendingCount: pendingPayments.length + pendingPaymentLicenses.length,
@@ -215,7 +208,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
       localDevicesCount: snapshot.devices.length,
       localMonthlyNotes
     };
-  }, [cloudUsers, paymentLicenses, isVerifiedAdminGmail, snapshot]);
+  }, [cloudUsers, paymentLicenses, isVerifiedAdminCloud, snapshot]);
 
   const filteredUsers = useMemo(() => {
     const queryText = searchQuery.trim().toLowerCase();
@@ -259,48 +252,26 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
     refreshLocalSnapshot();
   }
 
-  async function handleRecheckDomain() {
-    setRecheckingDomain(true);
+  async function handleAdminCloudSignIn(event) {
+    event.preventDefault();
     setError('');
     setMessage('');
+    setCloudConnecting(true);
     try {
-      const status = await recheckGoogleAuthDomain();
-      if (status.authorized) {
-        setNeedsDomainAllowlist(false);
-        setMessage(`"${currentHost}" is now authorized in Firebase! You can sign in with Admin Gmail.`);
-      } else {
-        setNeedsDomainAllowlist(true);
-        setMessage(
-          `"${currentHost}" is not listed under Firebase Authorized domains yet. Add it in Firebase Console, then click Re-check Domain.`
-        );
-      }
-    } finally {
-      setRecheckingDomain(false);
-    }
-  }
-
-  async function handleAdminGmailSignIn() {
-    setError('');
-    setMessage('');
-    setNeedsDomainAllowlist(false);
-    setGmailSigningIn(true);
-    try {
-      const signedInUser = await signInWithGmail();
-      if (!signedInUser || !isAdminEmail(signedInUser.email)) {
+      await signInWithEmail({ email: adminCloudEmail, password: adminCloudPassword });
+      if (!auth.currentUser || !isAdminEmail(auth.currentUser.email)) {
         setError(
-          `Signed in as ${signedInUser?.email || 'another account'}. Please sign in with the Learnito AI admin Gmail (${ADMIN_EMAIL}) to access live cloud accounts.`
+          `Signed in as ${auth.currentUser?.email || adminCloudEmail}. Please sign in with ${ADMIN_EMAIL} to access live cloud accounts.`
         );
       } else {
-        setMessage(`Connected to Learnito AI Cloud as ${signedInUser.email}.`);
+        setAdminCloudPassword('');
+        setMessage(`Connected to Learnito AI Cloud as ${auth.currentUser.email}.`);
         refreshLocalSnapshot();
       }
     } catch (err) {
-      if (String(err?.code || '') === 'auth/unauthorized-domain') {
-        setNeedsDomainAllowlist(true);
-      }
-      setError(mapFirebaseAuthError ? mapFirebaseAuthError(err) : err?.message || 'Admin Gmail sign-in failed.');
+      setError(mapFirebaseAuthError ? mapFirebaseAuthError(err) : err?.message || 'Admin cloud sign-in failed.');
     } finally {
-      setGmailSigningIn(false);
+      setCloudConnecting(false);
     }
   }
 
@@ -308,9 +279,10 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
     sessionStorage.removeItem(ADMIN_SESSION_KEY);
     setPasswordAuthorized(false);
     setPassword('');
+    setAdminCloudPassword('');
     setMessage('');
     setError('');
-    if (isVerifiedAdminGmail) {
+    if (isVerifiedAdminCloud) {
       await logoutUser().catch(() => {});
     }
   }
@@ -474,23 +446,9 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
           </div>
 
           <p className="admin-login-subtitle">
-            Sign in to manage Learnito AI student accounts, 28-day Razorpay Premium subscriptions,
-            single-device locks, and activation links.
+            Enter your admin password to manage Learnito AI student accounts, 28-day Razorpay
+            Premium subscriptions, single-device locks, and activation links.
           </p>
-
-          <button
-            type="button"
-            className="admin-gmail-button"
-            onClick={handleAdminGmailSignIn}
-            disabled={gmailSigningIn}
-          >
-            <UserCheck size={18} />
-            {gmailSigningIn ? 'Connecting Google Account...' : 'Sign in with Google'}
-          </button>
-
-          <div className="admin-login-divider" role="separator">
-            <span>or use admin password</span>
-          </div>
 
           <form onSubmit={handlePasswordLogin} className="admin-login-form">
             <label className="field-label" htmlFor="admin-password">
@@ -521,43 +479,6 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
             </p>
           )}
 
-          {showDomainSetupGuide && (
-            <div className="admin-domain-fix-box">
-              <span>
-                To enable Gmail sign-in on <code className="admin-mono-inline">{currentHost}</code>,
-                add it under Firebase Console → Authentication → Settings → Authorized domains:
-              </span>
-              <div className="admin-row-actions">
-                <button
-                  type="button"
-                  className="admin-row-btn"
-                  onClick={() => handleCopyValue('domain-host', currentHost)}
-                >
-                  {copiedId === 'domain-host' ? <Check size={14} /> : <Copy size={14} />}
-                  {copiedId === 'domain-host' ? 'Copied domain' : `Copy ${currentHost}`}
-                </button>
-                <a
-                  href={firebaseAuthSettingsUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="admin-row-btn primary"
-                >
-                  <ExternalLink size={14} />
-                  Open Firebase Settings
-                </a>
-                <button
-                  type="button"
-                  className="admin-row-btn"
-                  onClick={handleRecheckDomain}
-                  disabled={recheckingDomain}
-                >
-                  <RefreshCw size={14} />
-                  {recheckingDomain ? 'Checking...' : 'Re-check Domain'}
-                </button>
-              </div>
-            </div>
-          )}
-
           <button className="admin-ghost-link" type="button" onClick={onBack}>
             <ArrowLeft size={16} />
             Back to Learnito AI
@@ -583,7 +504,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
             <div className="admin-brand-title">
               <h1>Learnito AI Admin</h1>
               <span className="admin-breadcrumb">
-                Console · {isVerifiedAdminGmail ? authUser?.email : 'Local admin session'}
+                Console · {isVerifiedAdminCloud ? authUser?.email : 'Local admin session'}
               </span>
             </div>
           </div>
@@ -633,41 +554,14 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
             >
               {error || cloudError || message}
             </p>
-            {needsDomainAllowlist && (
-              <div className="admin-domain-fix-box">
-                <span>
-                  Add <code className="admin-mono-inline">{currentHost}</code> in Firebase Console →
-                  Authentication → Settings → Authorized domains:
-                </span>
-                <div className="admin-row-actions">
-                  <button
-                    type="button"
-                    className="admin-row-btn"
-                    onClick={() => handleCopyValue('domain-host', currentHost)}
-                  >
-                    {copiedId === 'domain-host' ? <Check size={14} /> : <Copy size={14} />}
-                    {copiedId === 'domain-host' ? 'Copied domain' : `Copy ${currentHost}`}
-                  </button>
-                  <a
-                    href={firebaseAuthSettingsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="admin-row-btn primary"
-                  >
-                    <ExternalLink size={14} />
-                    Open Firebase Settings
-                  </a>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
         <section className="admin-stats" aria-label="Learnito AI key metrics">
           <StatCard
             label="Registered Users"
-            value={isVerifiedAdminGmail ? metrics.totalUsers : '—'}
-            detail={isVerifiedAdminGmail ? 'Synced from Firebase' : 'Connect Admin Gmail'}
+            value={isVerifiedAdminCloud ? metrics.totalUsers : '—'}
+            detail={isVerifiedAdminCloud ? 'Synced from Firebase' : 'Connect Admin Email'}
           />
           <StatCard
             label="Active Premium"
@@ -676,7 +570,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
           />
           <StatCard
             label="Razorpay Active"
-            value={isVerifiedAdminGmail ? metrics.razorpayCount : '—'}
+            value={isVerifiedAdminCloud ? metrics.razorpayCount : '—'}
             detail="Instant online checkout"
           />
           <StatCard
@@ -688,38 +582,44 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
 
         {activeTab === 'accounts' && (
           <section className="admin-panel-section" aria-label="Learnito AI User Accounts">
-            {!isVerifiedAdminGmail ? (
+            {!isVerifiedAdminCloud ? (
               <div className="admin-cloud-connect">
                 <div>
-                  <h2>Connect Google Admin for live user management</h2>
+                  <h2>Connect Admin Email for live user management</h2>
                   <p className="muted">
-                    Sign in with <strong>{ADMIN_EMAIL}</strong> via Google Login to view registered
-                    Learnito AI accounts, verify Razorpay payments, grant or extend 28-day Premium,
-                    and reset single-device locks in real time.
+                    Sign in with <strong>{ADMIN_EMAIL}</strong> and your account password to view
+                    registered Learnito AI accounts, verify Razorpay payments, grant or extend
+                    28-day Premium, and reset single-device locks in real time.
                   </p>
                 </div>
-                <div className="admin-row-actions">
+                <form className="admin-cloud-connect-form" onSubmit={handleAdminCloudSignIn}>
+                  <input
+                    type="email"
+                    aria-label="Admin email"
+                    value={adminCloudEmail}
+                    onChange={(event) => setAdminCloudEmail(event.target.value)}
+                    placeholder="Admin email address"
+                    autoComplete="email"
+                    required
+                  />
+                  <input
+                    type="password"
+                    aria-label="Admin cloud password"
+                    value={adminCloudPassword}
+                    onChange={(event) => setAdminCloudPassword(event.target.value)}
+                    placeholder="Account password"
+                    autoComplete="current-password"
+                    required
+                  />
                   <button
-                    type="button"
+                    type="submit"
                     className="admin-primary-btn"
-                    onClick={handleAdminGmailSignIn}
-                    disabled={gmailSigningIn}
+                    disabled={cloudConnecting}
                   >
-                    <UserCheck size={17} />
-                    {gmailSigningIn ? 'Connecting...' : 'Sign in with Google'}
+                    <ShieldCheck size={17} />
+                    {cloudConnecting ? 'Connecting...' : 'Sign in with Email'}
                   </button>
-                  {!googleAuthAvailable && (
-                    <a
-                      href={firebaseAuthSettingsUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="admin-row-btn"
-                    >
-                      <ExternalLink size={14} />
-                      Authorize {currentHost}
-                    </a>
-                  )}
-                </div>
+                </form>
               </div>
             ) : (
               <>
@@ -768,7 +668,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                     <h3>No matching accounts found</h3>
                     <p className="muted">
                       {cloudUsers.length === 0
-                        ? 'Registered Gmail and email accounts will appear here automatically once users sign in to Learnito AI.'
+                        ? 'Registered email accounts will appear here automatically once users sign in to Learnito AI.'
                         : 'Try clearing your search or switching the account filter.'}
                     </p>
                     {(searchQuery || statusFilter !== 'all') && (
@@ -821,7 +721,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                                   <div className="admin-user-identity">
                                     <strong>{account.displayName}</strong>
                                     <span className="admin-user-meta">
-                                      {account.email} · {account.provider === 'google.com' ? 'Gmail' : 'Email'}
+                                      {account.email} · Email
                                     </span>
                                   </div>
                                 </div>

@@ -51,10 +51,10 @@ test('sanitizeUserProfilePayload enforces blueprint volumetric bounds, valid pro
   const longPhoto = 'https://example.com/' + 'p'.repeat(600);
   const result = sanitizeUserProfilePayload({
     uid: 'user_12345',
-    email: 'mukilan@gmail.com',
+    email: 'mukilan@example.com',
     displayName: longName,
     photoURL: longPhoto,
-    providerId: 'google.com',
+    providerId: 'password',
     premiumActive: true,
     premiumExpiresAt: '2027-01-01T00:00:00.000Z',
     activeDeviceId: 'device-abc-123',
@@ -65,10 +65,10 @@ test('sanitizeUserProfilePayload enforces blueprint volumetric bounds, valid pro
   });
 
   assert.equal(result.uid, 'user_12345');
-  assert.equal(result.email, 'mukilan@gmail.com');
+  assert.equal(result.email, 'mukilan@example.com');
   assert.equal(result.displayName.length, 100);
   assert.equal(result.photoURL.length, 500);
-  assert.equal(result.provider, 'google.com');
+  assert.equal(result.provider, 'password');
   assert.equal(result.premiumActive, true);
   assert.equal(result.activeDeviceId, 'device-abc-123');
   assert.equal(result.paymentMethod, 'razorpay');
