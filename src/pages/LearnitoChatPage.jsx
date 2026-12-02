@@ -16,7 +16,7 @@ import {
   X
 } from 'lucide-react';
 import PageLayout, { PageLink } from './PageLayout.jsx';
-import { RazorpayPaymentSection } from '../AuthModal.jsx';
+import { RazorpayPaymentSection } from '../PaymentSection.jsx';
 import { getFirebaseIdToken } from '../firebase';
 import { deleteNote, getNotes, saveNote } from '../storage.js';
 import { WHATSAPP_PREMIUM_LINK } from '../routes.js';

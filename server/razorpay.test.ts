@@ -8,17 +8,26 @@ import {
   verifyRazorpayPaymentRequest
 } from './razorpay.ts';
 
-test('verifyRazorpayPaymentRequest rejects missing auth, invalid device ID, and missing/invalid payment IDs', async () => {
-  const noEmail = await verifyRazorpayPaymentRequest({
-    email: '',
-    deviceId: 'dev-1',
+test('verifyRazorpayPaymentRequest works without login email and rejects invalid device ID or missing/invalid payment IDs', async () => {
+  const noEmailPending = await verifyRazorpayPaymentRequest(
+    {
+      email: '',
+      deviceId: 'dev-1',
+      paymentId: 'pay_Abcdef123456'
+    },
+    { GEMINI_API_KEY: 'test-secret' }
+  );
+  assert.equal(noEmailPending.status, 202);
+  assert.equal(noEmailPending.pendingVerification, true);
+
+  const badDeviceId = await verifyRazorpayPaymentRequest({
+    deviceId: '',
     paymentId: 'pay_Abcdef123456'
   });
-  assert.equal(noEmail.ok, false);
-  assert.equal(noEmail.status, 401);
+  assert.equal(badDeviceId.ok, false);
+  assert.equal(badDeviceId.status, 400);
 
   const badPaymentId = await verifyRazorpayPaymentRequest({
-    email: 'student@gmail.com',
     deviceId: 'dev-1',
     paymentId: 'rzp_auto_fake'
   });
@@ -26,7 +35,6 @@ test('verifyRazorpayPaymentRequest rejects missing auth, invalid device ID, and 
   assert.equal(badPaymentId.status, 400);
 
   const emptyPaymentId = await verifyRazorpayPaymentRequest({
-    email: 'student@gmail.com',
     deviceId: 'dev-1',
     paymentId: ''
   });
@@ -37,8 +45,6 @@ test('verifyRazorpayPaymentRequest rejects missing auth, invalid device ID, and 
 test('verifyRazorpayPaymentRequest never grants Premium when Razorpay API credentials are unconfigured', async () => {
   const res = await verifyRazorpayPaymentRequest(
     {
-      email: 'student@gmail.com',
-      uid: 'uid_1',
       deviceId: 'dev-1',
       paymentId: 'pay_Abcdef123456'
     },
@@ -52,7 +58,7 @@ test('verifyRazorpayPaymentRequest never grants Premium when Razorpay API creden
   assert.equal(res.entitlementToken, undefined);
 });
 
-test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API and blocks failed, unpaid, or mismatched payments', async () => {
+test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API independently of login email and blocks failed, unpaid, or tampered payments', async () => {
   const env = {
     RAZORPAY_KEY_ID: 'rzp_test_123',
     RAZORPAY_KEY_SECRET: 'rzp_secret_456',
@@ -62,8 +68,6 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API a
   // Failed payment -> blocked (402)
   const failedRes = await verifyRazorpayPaymentRequest(
     {
-      email: 'student@gmail.com',
-      uid: 'uid_1',
       deviceId: 'dev-1',
       paymentId: 'pay_FailedPayment1'
     },
@@ -78,35 +82,34 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API a
   assert.equal(failedRes.verified, false);
   assert.equal(failedRes.status, 402);
 
-  // Different email payment -> blocked (403)
-  const wrongEmailRes = await verifyRazorpayPaymentRequest(
+  // Guest / separate-email captured payment -> succeeds cleanly (200) without requiring login match
+  const separateCheckoutRes = await verifyRazorpayPaymentRequest(
     {
-      email: 'student@gmail.com',
-      uid: 'uid_1',
       deviceId: 'dev-1',
-      paymentId: 'pay_OtherEmail123'
+      paymentId: 'pay_GuestCheckout123'
     },
     env,
     async () =>
       new Response(
         JSON.stringify({
-          id: 'pay_OtherEmail123',
+          id: 'pay_GuestCheckout123',
           status: 'captured',
           amount: 9900,
-          email: 'someoneelse@gmail.com'
+          email: 'payer-receipt@gmail.com'
         }),
         { status: 200 }
       )
   );
-  assert.equal(wrongEmailRes.ok, false);
-  assert.equal(wrongEmailRes.verified, false);
-  assert.equal(wrongEmailRes.status, 403);
+  assert.equal(separateCheckoutRes.ok, true);
+  assert.equal(separateCheckoutRes.verified, true);
+  assert.equal(separateCheckoutRes.status, 200);
+  const separateToken = verifyPremiumToken(separateCheckoutRes.entitlementToken, 'dev-1', env);
+  assert.ok(separateToken);
+  assert.equal(separateToken.paymentId, 'pay_GuestCheckout123');
 
   // Invalid signature -> blocked (403)
   const badSigRes = await verifyRazorpayPaymentRequest(
     {
-      email: 'student@gmail.com',
-      uid: 'uid_1',
       deviceId: 'dev-1',
       paymentId: 'pay_Captured123456',
       paymentLinkId: 'plink_1',
@@ -129,7 +132,7 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API a
   assert.equal(badSigRes.ok, false);
   assert.equal(badSigRes.status, 403);
 
-  // Authentic captured payment with matching signature -> unlocked with signed token!
+  // Authentic captured payment with matching signature -> unlocked with signed device token without requiring login
   const validSig = crypto
     .createHmac('sha256', env.RAZORPAY_KEY_SECRET)
     .update('plink_1|ref_1|paid|pay_Captured123456')
@@ -137,8 +140,6 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API a
 
   const okRes = await verifyRazorpayPaymentRequest(
     {
-      email: 'student@gmail.com',
-      uid: 'uid_1',
       deviceId: 'dev-1',
       paymentId: 'pay_Captured123456',
       paymentLinkId: 'plink_1',
@@ -169,11 +170,14 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API a
   assert.equal(verifiedToken.email, 'student@gmail.com');
   assert.equal(verifiedToken.paymentId, 'pay_Captured123456');
 
+  // Cross-device token usage is rejected
+  assert.equal(verifyPremiumToken(okRes.entitlementToken, 'dev-other', env), null);
+
   // Expired token is rejected
   const expired = signPremiumToken(
     {
       email: 'student@gmail.com',
-      uid: 'uid_1',
+      uid: '',
       deviceId: 'dev-1',
       paymentId: 'pay_Captured123456',
       exp: Date.now() - 1000

@@ -214,19 +214,10 @@ export async function verifyRazorpayPaymentRequest(
   env: Record<string, string | undefined> = process.env,
   fetchFn: typeof fetch = fetch
 ): Promise<VerifyPaymentResult> {
-  const email = normalizeEmail(input?.email);
+  const email = isValidEmail(input?.email) ? normalizeEmail(input?.email) : '';
   const uid = String(input?.uid || '').trim();
   const deviceId = String(input?.deviceId || '').trim();
   const paymentId = String(input?.paymentId || '').trim();
-
-  if (!isValidEmail(email)) {
-    return {
-      status: 401,
-      ok: false,
-      verified: false,
-      error: 'Please sign in with your email account before verifying Razorpay payment.'
-    };
-  }
 
   if (!isValidDeviceId(deviceId)) {
     return {
@@ -372,20 +363,11 @@ export async function verifyRazorpayPaymentRequest(
   }
 
   const razorpayEmail = normalizeEmail(payment.email);
-  if (razorpayEmail && razorpayEmail !== email) {
-    return {
-      status: 403,
-      ok: false,
-      verified: false,
-      error: `This Razorpay payment belongs to ${razorpayEmail}. Please sign in with that email to activate Premium.`
-    };
-  }
-
   const expiresAt = Date.now() + PREMIUM_DURATION_MS;
   const expiresAtIso = new Date(expiresAt).toISOString();
   const entitlementToken = signPremiumToken(
     {
-      email,
+      email: email || razorpayEmail,
       uid,
       deviceId,
       paymentId,

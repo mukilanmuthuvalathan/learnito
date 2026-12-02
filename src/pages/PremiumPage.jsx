@@ -3,7 +3,7 @@ import { Copy } from 'lucide-react';
 import PageLayout, { PageLink } from './PageLayout.jsx';
 import { WHATSAPP_PREMIUM_LINK } from '../routes.js';
 import { activatePremiumCode, getOrCreateDeviceId, getUsageStatus } from '../premium.js';
-import { RazorpayPaymentSection } from '../AuthModal.jsx';
+import { RazorpayPaymentSection } from '../PaymentSection.jsx';
 
 const SECTIONS = [
   {
@@ -16,7 +16,7 @@ const SECTIONS = [
   },
   {
     title: 'Verified Razorpay payment',
-    body: 'Sign in with your email first, complete payment via Razorpay, and verify your Payment ID (pay_...) to unlock 28-day Premium.'
+    body: 'Pay directly via Razorpay without needing to sign in, and verify your Payment ID (pay_...) to unlock 28-day Premium on this device.'
   },
   {
     title: 'Single-device access',
@@ -81,7 +81,7 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
       view="premium"
       eyebrow="Premium"
       title="Learnito AI Premium"
-      intro="Premium unlocks unlimited note generation and Learnito AI Chat for 28 days. Sign in with your email and pay instantly via Razorpay."
+      intro="Premium unlocks unlimited note generation and Learnito AI Chat for 28 days. Account login is separate — pay directly via Razorpay on this device."
       onNavigate={onNavigate}
     >
       <div className="info-grid">
@@ -99,13 +99,13 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
             <p className="eyebrow">{usage.premiumActive ? 'Active status' : 'Verified Razorpay Payment'}</p>
             <h2 id="premium-activate-heading">
               {usage.premiumActive
-                ? `Premium is active${usage.boundEmail ? ` for ${usage.boundEmail}` : ' on this device'}`
+                ? 'Premium is active on this device'
                 : 'Pay with Razorpay & Verify Payment'}
             </h2>
             <p>
               {usage.premiumActive
-                ? 'Unlimited note generation and Learnito AI Chat are enabled for your account.'
-                : `${usage.count}/${usage.limit} free generated notes used this month. Sign in with your email, finish payment on Razorpay, and verify your Payment ID (pay_...) to unlock Premium.`}
+                ? 'Unlimited note generation and Learnito AI Chat are enabled on this device.'
+                : `${usage.count}/${usage.limit} free generated notes used this month. Finish payment on Razorpay and verify your Payment ID (pay_...) to unlock Premium on this device.`}
             </p>
 
             <RazorpayPaymentSection

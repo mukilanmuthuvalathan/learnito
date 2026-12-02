@@ -23,11 +23,13 @@ import {
   getOrCreateDeviceId,
   getPendingRazorpayCheckout,
   getUsageStatus,
-  incrementUsage
+  incrementUsage,
+  verifyAndActivateRazorpayPayment
 } from './premium.js';
 import FocusTimer from './FocusTimer.jsx';
 import { AuthProvider, useAuth } from './AuthContext.jsx';
-import { AuthModal, AuthTopbarControls, RazorpayPaymentSection } from './AuthModal.jsx';
+import { AuthModal, AuthTopbarControls } from './AuthModal.jsx';
+import { RazorpayPaymentSection } from './PaymentSection.jsx';
 import { PageLink } from './pages/PageLayout.jsx';
 import {
   FOUNDER_PORTFOLIO_URL,
@@ -183,7 +185,7 @@ function updatePageMeta(view) {
 }
 
 function App() {
-  const { user, authReady, activateRazorpayForCurrentUser } = useAuth();
+  const { user, authReady } = useAuth();
   const [sourceText, setSourceText] = useState(sampleText);
   const [title, setTitle] = useState('Photosynthesis review');
   const [notes, setNotes] = useState([]);
@@ -221,7 +223,6 @@ function App() {
   }, [user?.email]);
 
   useEffect(() => {
-    if (!authReady) return;
     const pending = getPendingRazorpayCheckout();
     const detected = detectRazorpayPaymentFromUrl(window.location.search);
     if (!detected.detected) return;
@@ -230,13 +231,7 @@ function App() {
     const targetHref = buildRouteHref(targetView, ASSET_BASE);
     window.history.replaceState({}, '', targetHref);
 
-    const targetEmail = user?.email || pending?.email || '';
-    if (!targetEmail) {
-      setError('Please sign in with the email used for Razorpay payment to verify Premium.');
-      return;
-    }
-
-    activateRazorpayForCurrentUser({
+    verifyAndActivateRazorpayPayment({
       paymentId: detected.paymentId,
       paymentLinkId: detected.paymentLinkId,
       paymentLinkReferenceId: detected.paymentLinkReferenceId,
@@ -246,7 +241,7 @@ function App() {
       setUsage(getUsageStatus());
       if (res.ok) {
         setView(targetView);
-        setMessage(`Razorpay payment verified! Premium is now active for ${targetEmail}.`);
+        setMessage('Razorpay payment verified! Premium is now active on this device for 28 days.');
         setError('');
         setStatus('Premium is activated');
       } else if (res.pendingVerification) {
@@ -261,7 +256,7 @@ function App() {
         setStatus('Premium activation blocked');
       }
     });
-  }, [authReady, user?.email, activateRazorpayForCurrentUser]);
+  }, []);
 
   useEffect(() => {
     loadAnalyticsWhenReady();
@@ -772,7 +767,7 @@ function App() {
             <h2>{usage.premiumActive ? 'Premium active' : 'Premium access'}</h2>
             <p className="muted">
               {usage.premiumActive
-                ? `Premium active${usage.boundEmail ? ` for ${usage.boundEmail}` : ''} on this single device. Unlimited note generation and Learnito AI Chat are available for 28 days.`
+                ? 'Premium active on this single device. Unlimited note generation and Learnito AI Chat are available for 28 days.'
                 : `${usage.count}/${usage.limit} free generated notes used this month. Free users get 10 notes per month.`}
             </p>
             {!usage.premiumActive && (

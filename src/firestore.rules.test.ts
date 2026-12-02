@@ -188,70 +188,52 @@ test('Unpaid users NEVER get Premium: rejects unverified Razorpay activation, fa
   assert.equal(detectRazorpayPaymentFromUrl('?payment=success').detected, false);
 });
 
-test('Verified Razorpay payment or Admin cloud approval activates Premium and enforces single-device lock', () => {
+test('Verified Razorpay payment works independently of login on the paid device, while cloud-approved subscriptions enforce single-device lock', () => {
   const store = installMemoryLocalStorage();
   store.set('learnito_device_id', 'device-primary-01');
   setCurrentAuthEmail('');
 
-  // 1. Cannot start Razorpay checkout or activate without logging in first
+  // 1. User can start Razorpay checkout and activate verified payment WITHOUT signing in
   const loggedOutStart = startRazorpayCheckout();
-  assert.equal(loggedOutStart.ok, false);
-  assert.equal(loggedOutStart.requiresAuth, true);
-
-  const loggedOutActivate = activateRazorpayPremium();
-  assert.equal(loggedOutActivate.ok, false);
-  assert.equal(loggedOutActivate.requiresAuth, true);
-
-  // 2. Log in with alice@gmail.com on device-primary-01 and verify paid entitlement
-  setCurrentAuthEmail('alice@gmail.com');
-  const loggedInStart = startRazorpayCheckout({ email: 'alice@gmail.com', uid: 'uid_alice' });
-  assert.equal(loggedInStart.ok, true);
-  assert.match(String(loggedInStart.checkoutUrl), /^https:\/\/rzp\.io\/rzp\/GHEvibw9\?email=alice%40gmail\.com$/);
+  assert.equal(loggedOutStart.ok, true);
+  assert.equal(loggedOutStart.checkoutUrl, RAZORPAY_PREMIUM_LINK);
 
   const activation = activateRazorpayPremium({
-    email: 'alice@gmail.com',
-    uid: 'uid_alice',
     paymentId: 'pay_RzpSuccess998877',
     entitlementToken: 'verified-server-token-abc'
   });
   assert.equal(activation.ok, true);
 
-  // 3. Alice has Premium active on device-primary-01
+  // 2. Paid device has Premium active even while logged out
   const statusDevice1 = getUsageStatus();
   assert.equal(statusDevice1.premiumActive, true);
   assert.equal(statusDevice1.deviceConflict, false);
-  assert.equal(statusDevice1.boundEmail, 'alice@gmail.com');
   assert.equal(statusDevice1.boundDeviceId, 'device-primary-01');
   assert.equal(getPremiumAccessProof()?.entitlementToken, 'verified-server-token-abc');
 
-  // 4. If Alice logs out or Bob logs in on device-primary-01, Alice's Premium is NOT accessible
-  setCurrentAuthEmail('');
-  assert.equal(getUsageStatus().premiumActive, false);
-  assert.equal(getUsageStatus().requiresLoginForEmail, 'alice@gmail.com');
-
+  // 3. Signing into a Free account (or syncing a Free profile) or signing out preserves the device's verified payment
   setCurrentAuthEmail('bob@gmail.com');
-  assert.equal(getUsageStatus().premiumActive, false);
+  syncCloudEmailSubscription({
+    uid: 'uid_bob',
+    email: 'bob@gmail.com',
+    premiumActive: false,
+    activeDeviceId: 'device-primary-01',
+    paymentMethod: 'free',
+    paymentId: ''
+  });
+  assert.equal(getUsageStatus().premiumActive, true);
 
-  // 5. Switch to a SECOND device (device-secondary-02) while Alice is logged in -> BLOCKED!
-  setCurrentAuthEmail('alice@gmail.com');
+  setCurrentAuthEmail('');
+  assert.equal(getUsageStatus().premiumActive, true);
+
+  // 4. Switching to an unpaid second device (device-secondary-02) stays blocked on Free plan
   store.set('learnito_device_id', 'device-secondary-02');
   const statusDevice2 = getUsageStatus();
   assert.equal(statusDevice2.premiumActive, false);
-  assert.equal(statusDevice2.deviceConflict, true);
-  assert.equal(statusDevice2.boundDeviceId, 'device-primary-01');
   assert.equal(getPremiumAccessProof(), null);
 
-  // Second device also cannot re-activate or hijack Alice's active subscription
-  const hijackAttempt = activateRazorpayPremium({
-    email: 'alice@gmail.com',
-    uid: 'uid_alice',
-    paymentId: 'pay_Hijack99887766',
-    entitlementToken: 'verified-server-token-xyz'
-  });
-  assert.equal(hijackAttempt.ok, false);
-  assert.equal(hijackAttempt.deviceConflict, true);
-
-  // Cloud profile sync from Firestore also enforces single-device lock on device-secondary-02
+  // 5. Cloud-approved Firestore account still enforces single-device lock when logged into a different device
+  setCurrentAuthEmail('alice@gmail.com');
   syncCloudEmailSubscription({
     uid: 'uid_alice',
     email: 'alice@gmail.com',
@@ -261,8 +243,11 @@ test('Verified Razorpay payment or Admin cloud approval activates Premium and en
     paymentMethod: 'razorpay',
     paymentId: 'pay_RzpSuccess998877'
   });
-  assert.equal(getUsageStatus().premiumActive, false);
-  assert.equal(getUsageStatus().deviceConflict, true);
+  const conflictStatus = getUsageStatus();
+  assert.equal(conflictStatus.premiumActive, false);
+  assert.equal(conflictStatus.deviceConflict, true);
+  assert.equal(conflictStatus.boundDeviceId, 'device-primary-01');
+  assert.equal(getPremiumAccessProof(), null);
 });
 
 test('detectRazorpayPaymentFromUrl detects authentic pay_ callback parameters only', () => {

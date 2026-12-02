@@ -102,6 +102,32 @@ function hasVerifiedEntitlement(sub) {
   return false;
 }
 
+function hasVerifiedLocalDeviceEntitlement(entry, expectedDeviceId = '') {
+  if (!isPremiumActive(entry)) return false;
+  if (
+    expectedDeviceId &&
+    entry.activeDeviceId &&
+    entry.activeDeviceId !== expectedDeviceId
+  ) {
+    return false;
+  }
+  if (
+    expectedDeviceId &&
+    entry.deviceId &&
+    entry.deviceId !== expectedDeviceId
+  ) {
+    return false;
+  }
+  if (entry.entitlementToken && isValidRazorpayPaymentId(entry.paymentId)) return true;
+  if (entry.cloudApproved === true && isVerifiedPaymentId(entry.paymentId, entry.paymentMethod)) {
+    return true;
+  }
+  if (entry.adminGrantedCode === true && isVerifiedPaymentId(entry.paymentId, 'whatsapp')) {
+    return true;
+  }
+  return false;
+}
+
 function purgeUnverifiedLocalPremiumState() {
   if (typeof localStorage === 'undefined') return;
   const subs = getEmailSubscriptions();
@@ -111,25 +137,12 @@ function purgeUnverifiedLocalPremiumState() {
   }
 
   const localPremium = readPremium();
-  if (localPremium?.active) {
-    const validLocal =
-      (localPremium.entitlementToken && isValidRazorpayPaymentId(localPremium.paymentId)) ||
-      (localPremium.cloudApproved === true &&
-        isVerifiedPaymentId(localPremium.paymentId, localPremium.paymentMethod)) ||
-      (localPremium.adminGrantedCode === true &&
-        isVerifiedPaymentId(localPremium.paymentId, 'whatsapp'));
-    if (!validLocal) {
-      localStorage.removeItem(PREMIUM_KEY);
-    }
+  if (localPremium?.active && !hasVerifiedLocalDeviceEntitlement(localPremium)) {
+    localStorage.removeItem(PREMIUM_KEY);
   }
 
   const devices = getPremiumDevices();
-  const validDevices = devices.filter(
-    (d) =>
-      d?.active &&
-      ((d.adminGrantedCode === true && isVerifiedPaymentId(d.paymentId, 'whatsapp')) ||
-        (d.ownerEmail && isVerifiedPaymentId(d.paymentId, d.paymentMethod || 'razorpay')))
-  );
+  const validDevices = devices.filter((d) => hasVerifiedLocalDeviceEntitlement(d));
   if (validDevices.length !== devices.length) {
     localStorage.setItem(PREMIUM_DEVICES_KEY, JSON.stringify(validDevices));
   }
@@ -138,7 +151,7 @@ function purgeUnverifiedLocalPremiumState() {
 export function savePendingPaymentSubmission({ email = '', paymentId = '', deviceId = '' } = {}) {
   const normalized = normalizeEmail(email || getCurrentAuthEmail());
   const cleanPaymentId = String(paymentId || '').trim();
-  if (!normalized || !isValidRazorpayPaymentId(cleanPaymentId)) return null;
+  if (!isValidRazorpayPaymentId(cleanPaymentId)) return null;
 
   const entry = {
     email: normalized,
@@ -154,14 +167,11 @@ export function savePendingPaymentSubmission({ email = '', paymentId = '', devic
   return entry;
 }
 
-export function getPendingPaymentSubmission(overrideEmail) {
+export function getPendingPaymentSubmission() {
   if (typeof localStorage === 'undefined') return null;
   try {
     const parsed = JSON.parse(localStorage.getItem(PENDING_VERIFICATION_KEY) || 'null');
-    if (!parsed || !parsed.paymentId || !parsed.email) return null;
-    const targetEmail =
-      overrideEmail !== undefined ? normalizeEmail(overrideEmail) : getCurrentAuthEmail();
-    if (targetEmail && normalizeEmail(parsed.email) !== targetEmail) return null;
+    if (!parsed || !isValidRazorpayPaymentId(parsed.paymentId)) return null;
     return parsed;
   } catch {
     return null;
@@ -183,6 +193,33 @@ export function getUsageStatus(overrideEmail) {
   const activeEmail =
     overrideEmail !== undefined ? normalizeEmail(overrideEmail) : getCurrentAuthEmail();
 
+  // 1. Check verified Payment/Entitlement directly on THIS device (works independently of login!)
+  const localPremium = readPremium();
+  const devicePremium = getPremiumDevice(currentDeviceId);
+  const directDeviceSub = hasVerifiedLocalDeviceEntitlement(localPremium, currentDeviceId)
+    ? localPremium
+    : hasVerifiedLocalDeviceEntitlement(devicePremium, currentDeviceId)
+      ? devicePremium
+      : null;
+
+  if (directDeviceSub) {
+    return {
+      count: usage.count,
+      limit: FREE_MONTHLY_NOTE_LIMIT,
+      month: currentMonthKey(),
+      premiumActive: true,
+      deviceConflict: false,
+      boundEmail: directDeviceSub.ownerEmail || activeEmail || null,
+      boundDeviceId: currentDeviceId,
+      paymentMethod: directDeviceSub.paymentMethod || 'razorpay',
+      paymentId: directDeviceSub.paymentId || '',
+      entitlementToken: directDeviceSub.entitlementToken || '',
+      uid: directDeviceSub.uid || '',
+      remaining: null
+    };
+  }
+
+  // 2. Check cloud/admin-approved email subscription if user is logged in
   const allEmailSubs = getEmailSubscriptions();
   const activeEmailSub = activeEmail
     ? allEmailSubs.find(
@@ -190,7 +227,6 @@ export function getUsageStatus(overrideEmail) {
       )
     : null;
 
-  // Check if the logged-in user's email has an active subscription locked to a DIFFERENT device
   if (
     activeEmailSub &&
     activeEmailSub.activeDeviceId &&
@@ -211,7 +247,6 @@ export function getUsageStatus(overrideEmail) {
     };
   }
 
-  // If the logged-in user's email has a verified active subscription bound to THIS device, Premium is active
   if (activeEmailSub && activeEmailSub.activeDeviceId === currentDeviceId) {
     const month = currentMonthKey();
     return {
@@ -230,55 +265,21 @@ export function getUsageStatus(overrideEmail) {
     };
   }
 
-  // Check if there is an email-bound subscription for THIS device belonging to another email (or when logged out)
-  const deviceEmailSub = allEmailSubs.find(
-    (item) => item.activeDeviceId === currentDeviceId && hasVerifiedEntitlement(item)
-  );
-
-  if (deviceEmailSub) {
-    const month = currentMonthKey();
-    const count = usage.count;
-    return {
-      count,
-      limit: FREE_MONTHLY_NOTE_LIMIT,
-      month,
-      premiumActive: false,
-      deviceConflict: false,
-      requiresLoginForEmail: deviceEmailSub.email,
-      boundEmail: deviceEmailSub.email,
-      boundDeviceId: deviceEmailSub.activeDeviceId,
-      remaining: Math.max(0, FREE_MONTHLY_NOTE_LIMIT - count)
-    };
-  }
-
-  // Check admin-issued single-device code activation (never granted automatically without explicit admin code)
-  const premium = readPremium();
-  const devicePremium = getPremiumDevice(currentDeviceId);
-  const adminDeviceActive =
-    (isPremiumActive(premium) &&
-      !premium.ownerEmail &&
-      premium.adminGrantedCode === true &&
-      isVerifiedPaymentId(premium.paymentId, 'whatsapp')) ||
-    (isPremiumActive(devicePremium) &&
-      !devicePremium.ownerEmail &&
-      devicePremium.adminGrantedCode === true &&
-      isVerifiedPaymentId(devicePremium.paymentId, 'whatsapp'));
-
   const month = currentMonthKey();
   const count = usage.count;
-  const pendingSubmission = getPendingPaymentSubmission(activeEmail);
+  const pendingSubmission = getPendingPaymentSubmission();
 
   return {
     count,
     limit: FREE_MONTHLY_NOTE_LIMIT,
     month,
-    premiumActive: adminDeviceActive,
+    premiumActive: false,
     deviceConflict: false,
     boundEmail: activeEmail || null,
-    boundDeviceId: adminDeviceActive ? currentDeviceId : null,
-    paymentMethod: adminDeviceActive ? 'whatsapp' : null,
+    boundDeviceId: null,
+    paymentMethod: null,
     pendingVerification: pendingSubmission || null,
-    remaining: adminDeviceActive ? null : Math.max(0, FREE_MONTHLY_NOTE_LIMIT - count)
+    remaining: Math.max(0, FREE_MONTHLY_NOTE_LIMIT - count)
   };
 }
 
@@ -288,7 +289,7 @@ export function incrementUsage() {
   return getUsageStatus();
 }
 
-export function buildRazorpayCheckoutUrl(email, returnUrl = '') {
+export function buildRazorpayCheckoutUrl(email = '', returnUrl = '') {
   const normalized = normalizeEmail(email);
   const params = new URLSearchParams();
   if (normalized) {
@@ -305,35 +306,9 @@ export function buildRazorpayCheckoutUrl(email, returnUrl = '') {
   return `${RAZORPAY_PREMIUM_LINK}${separator}${query}`;
 }
 
-export function startRazorpayCheckout({ email = '', uid = '', returnView = 'app' } = {}) {
-  const normalizedEmail = normalizeEmail(email || getCurrentAuthEmail());
-  if (!normalizedEmail) {
-    return {
-      ok: false,
-      requiresAuth: true,
-      error: 'Please sign in with your email or Gmail account before paying with Razorpay.'
-    };
-  }
-
+export function startRazorpayCheckout({ returnView = 'app' } = {}) {
   const currentDeviceId = getOrCreateDeviceId();
-  const existingSub = getEmailSubscription(normalizedEmail);
-  if (
-    existingSub &&
-    hasVerifiedEntitlement(existingSub) &&
-    existingSub.activeDeviceId &&
-    existingSub.activeDeviceId !== currentDeviceId
-  ) {
-    return {
-      ok: false,
-      deviceConflict: true,
-      boundDeviceId: existingSub.activeDeviceId,
-      error: `Premium for ${normalizedEmail} is already active on another device (${existingSub.activeDeviceId}). Only one device can use Premium with this email at the same time.`
-    };
-  }
-
   const pending = {
-    email: normalizedEmail,
-    uid: String(uid || '').trim(),
     deviceId: currentDeviceId,
     returnView: returnView === 'chat' ? 'chat' : 'app',
     startedAt: Date.now()
@@ -343,7 +318,7 @@ export function startRazorpayCheckout({ email = '', uid = '', returnView = 'app'
 
   return {
     ok: true,
-    checkoutUrl: buildRazorpayCheckoutUrl(normalizedEmail),
+    checkoutUrl: buildRazorpayCheckoutUrl(''),
     pending
   };
 }
@@ -351,7 +326,7 @@ export function startRazorpayCheckout({ email = '', uid = '', returnView = 'app'
 export function getPendingRazorpayCheckout() {
   try {
     const parsed = JSON.parse(localStorage.getItem(PENDING_RAZORPAY_KEY) || 'null');
-    if (!parsed || !parsed.email || !parsed.deviceId) return null;
+    if (!parsed || !parsed.deviceId) return null;
     if (parsed.startedAt && Date.now() - Number(parsed.startedAt) > 2 * 60 * 60 * 1000) {
       localStorage.removeItem(PENDING_RAZORPAY_KEY);
       return null;
@@ -377,17 +352,10 @@ export function activateRazorpayPremium({
   cloudApproved = false
 } = {}) {
   deactivateExpiredPremium();
-  const normalizedEmail = normalizeEmail(email || getCurrentAuthEmail());
-  if (!normalizedEmail) {
-    return {
-      ok: false,
-      requiresAuth: true,
-      error: 'Please sign in with your email or Gmail account before verifying Razorpay payment.'
-    };
-  }
-
+  const normalizedEmail = normalizeEmail(email);
   const cleanPaymentId = String(paymentId || '').trim().slice(0, 128);
   const cleanToken = String(entitlementToken || '').trim();
+
   if (!isValidRazorpayPaymentId(cleanPaymentId) && !cloudApproved) {
     return {
       ok: false,
@@ -404,23 +372,6 @@ export function activateRazorpayPremium({
   }
 
   const targetDeviceId = String(deviceId || getOrCreateDeviceId()).trim();
-  const subs = getEmailSubscriptions();
-  const existing = subs.find((item) => normalizeEmail(item.email) === normalizedEmail);
-
-  if (
-    existing &&
-    hasVerifiedEntitlement(existing) &&
-    existing.activeDeviceId &&
-    existing.activeDeviceId !== targetDeviceId
-  ) {
-    return {
-      ok: false,
-      deviceConflict: true,
-      boundDeviceId: existing.activeDeviceId,
-      error: `Premium for ${normalizedEmail} is already locked to another active device (${existing.activeDeviceId}). Only one device can use Premium with this email at the same time.`
-    };
-  }
-
   const now = Date.now();
   const resolvedExpiresAt =
     Number(expiresAt) > now
@@ -429,38 +380,21 @@ export function activateRazorpayPremium({
         ? Date.parse(expiresAtIso)
         : now + PREMIUM_DAYS_MS;
 
-  const nextSub = {
-    email: normalizedEmail,
-    uid: String(uid || existing?.uid || '').trim(),
+  const deviceSub = {
     active: true,
+    expiresAt: resolvedExpiresAt,
+    expiresAtIso: new Date(resolvedExpiresAt).toISOString(),
+    ownerEmail: normalizedEmail,
+    uid: String(uid || '').trim(),
     activeDeviceId: targetDeviceId,
     paymentMethod: 'razorpay',
     paymentId: cleanPaymentId,
     entitlementToken: cleanToken,
     cloudApproved: Boolean(cloudApproved),
-    activatedAt: new Date(now).toISOString(),
-    expiresAt: resolvedExpiresAt,
-    expiresAtIso: new Date(resolvedExpiresAt).toISOString()
+    activatedAt: new Date(now).toISOString()
   };
 
-  saveEmailSubscriptions([
-    nextSub,
-    ...subs.filter((item) => normalizeEmail(item.email) !== normalizedEmail)
-  ]);
-
-  localStorage.setItem(
-    PREMIUM_KEY,
-    JSON.stringify({
-      active: true,
-      expiresAt: resolvedExpiresAt,
-      ownerEmail: normalizedEmail,
-      activeDeviceId: targetDeviceId,
-      paymentMethod: 'razorpay',
-      paymentId: cleanPaymentId,
-      entitlementToken: cleanToken,
-      cloudApproved: Boolean(cloudApproved)
-    })
-  );
+  localStorage.setItem(PREMIUM_KEY, JSON.stringify(deviceSub));
   upsertPremiumDevice(
     targetDeviceId,
     true,
@@ -468,7 +402,9 @@ export function activateRazorpayPremium({
     normalizedEmail,
     false,
     cleanPaymentId,
-    'razorpay'
+    'razorpay',
+    cleanToken,
+    Boolean(cloudApproved)
   );
   clearPendingRazorpayCheckout();
   clearPendingPaymentSubmission();
@@ -476,7 +412,82 @@ export function activateRazorpayPremium({
 
   return {
     ok: true,
-    subscription: nextSub
+    subscription: deviceSub
+  };
+}
+
+export async function verifyAndActivateRazorpayPayment({
+  paymentId = '',
+  paymentLinkId = '',
+  paymentLinkReferenceId = '',
+  paymentLinkStatus = '',
+  signature = ''
+} = {}) {
+  const cleanPaymentId = String(paymentId || '').trim();
+  if (!isValidRazorpayPaymentId(cleanPaymentId)) {
+    return {
+      ok: false,
+      error:
+        'Please enter a valid Razorpay Payment ID (starts with pay_, found in your Razorpay payment confirmation).'
+    };
+  }
+
+  const deviceId = getOrCreateDeviceId();
+
+  let response;
+  let payload = {};
+  try {
+    response = await fetch('/api/verify-razorpay-payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paymentId: cleanPaymentId,
+        deviceId,
+        paymentLinkId,
+        paymentLinkReferenceId,
+        paymentLinkStatus,
+        signature
+      })
+    });
+    payload = await response.json().catch(() => ({}));
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach payment verification server. Please check your connection and try again.'
+    };
+  }
+
+  if (response.ok && payload?.verified && payload?.entitlementToken) {
+    return activateRazorpayPremium({
+      paymentId: payload.paymentId || cleanPaymentId,
+      deviceId,
+      entitlementToken: payload.entitlementToken,
+      expiresAt: payload.expiresAt,
+      expiresAtIso: payload.expiresAtIso
+    });
+  }
+
+  if (payload?.pendingVerification) {
+    savePendingPaymentSubmission({
+      paymentId: cleanPaymentId,
+      deviceId
+    });
+    clearPendingRazorpayCheckout();
+    return {
+      ok: false,
+      pendingVerification: true,
+      paymentId: cleanPaymentId,
+      message:
+        payload.message ||
+        `Payment ID ${cleanPaymentId} submitted for verification. Premium activates once your payment is confirmed.`
+    };
+  }
+
+  return {
+    ok: false,
+    error:
+      payload?.error ||
+      'Payment could not be verified yet. Please finish your Razorpay payment and try again.'
   };
 }
 
@@ -496,31 +507,17 @@ export function syncCloudEmailSubscription(profile) {
     (!expiresMs || expiresMs > Date.now());
 
   if (!active) {
-    // Keep server-verified Razorpay entitlementToken if valid and unexpired; drop any unverified local state
-    if (
-      existingLocal &&
-      existingLocal.entitlementToken &&
-      isValidRazorpayPaymentId(existingLocal.paymentId) &&
-      isPremiumActive(existingLocal)
-    ) {
-      return existingLocal;
-    }
-
     const filtered = subs.filter((item) => normalizeEmail(item.email) !== normalizedEmail);
     if (filtered.length !== subs.length) {
       saveEmailSubscriptions(filtered);
     }
     const localPremium = readPremium();
-    if (normalizeEmail(localPremium?.ownerEmail) === normalizedEmail) {
+    if (
+      localPremium?.cloudApproved &&
+      !localPremium?.entitlementToken &&
+      normalizeEmail(localPremium?.ownerEmail) === normalizedEmail
+    ) {
       localStorage.removeItem(PREMIUM_KEY);
-    }
-
-    if (profile.pendingPaymentId && isValidRazorpayPaymentId(profile.pendingPaymentId)) {
-      savePendingPaymentSubmission({
-        email: normalizedEmail,
-        paymentId: String(profile.pendingPaymentId),
-        deviceId: String(profile.pendingDeviceId || getOrCreateDeviceId())
-      });
     }
 
     notifyPremiumUpdated();
@@ -591,8 +588,6 @@ export function detectRazorpayPaymentFromUrl(searchString = '') {
   ).trim();
   const signature = String(params.get('razorpay_signature') || '').trim();
 
-  // Only detect when an authentic Razorpay payment ID (`pay_...`) is actually returned in callback URL.
-  // Never auto-detect from ?payment_status=paid or referrer alone.
   if (!isValidRazorpayPaymentId(rzpPaymentId)) {
     return { detected: false };
   }
@@ -607,12 +602,11 @@ export function detectRazorpayPaymentFromUrl(searchString = '') {
   };
 }
 
-export function activatePremiumCode(code, userEmail) {
+export function activatePremiumCode(code) {
   const normalized = String(code || '').trim().toUpperCase();
   const deviceId = getOrCreateDeviceId();
   const storedCodes = getPremiumCodes();
   const storedCode = storedCodes.find((item) => item.code === normalized);
-  const activeEmail = normalizeEmail(userEmail !== undefined ? userEmail : getCurrentAuthEmail());
 
   if (!storedCode) {
     return { ok: false, error: 'Premium code is invalid for this device.' };
@@ -626,57 +620,19 @@ export function activatePremiumCode(code, userEmail) {
     return { ok: false, error: 'Premium code is invalid or already used.' };
   }
 
-  if (activeEmail) {
-    const existingEmailSub = getEmailSubscription(activeEmail);
-    if (
-      existingEmailSub &&
-      hasVerifiedEntitlement(existingEmailSub) &&
-      existingEmailSub.activeDeviceId &&
-      existingEmailSub.activeDeviceId !== deviceId
-    ) {
-      return {
-        ok: false,
-        deviceConflict: true,
-        boundDeviceId: existingEmailSub.activeDeviceId,
-        error: `Premium for ${activeEmail} is already active on another device (${existingEmailSub.activeDeviceId}). Only one device can use Premium with this email at the same time.`
-      };
-    }
-  }
-
   const expiresAt = Date.now() + PREMIUM_DAYS_MS;
   localStorage.setItem(
     PREMIUM_KEY,
     JSON.stringify({
       active: true,
       expiresAt,
-      ownerEmail: activeEmail || '',
       activeDeviceId: deviceId,
       paymentMethod: 'whatsapp',
       paymentId: normalized,
       adminGrantedCode: true
     })
   );
-  upsertPremiumDevice(deviceId, true, expiresAt, activeEmail || '', true, normalized, 'whatsapp');
-
-  if (activeEmail) {
-    const subs = getEmailSubscriptions();
-    const nextSub = {
-      email: activeEmail,
-      uid: '',
-      active: true,
-      adminGrantedCode: true,
-      activeDeviceId: deviceId,
-      paymentMethod: 'whatsapp',
-      paymentId: normalized,
-      activatedAt: new Date().toISOString(),
-      expiresAt,
-      expiresAtIso: new Date(expiresAt).toISOString()
-    };
-    saveEmailSubscriptions([
-      nextSub,
-      ...subs.filter((item) => normalizeEmail(item.email) !== activeEmail)
-    ]);
-  }
+  upsertPremiumDevice(deviceId, true, expiresAt, '', true, normalized, 'whatsapp');
 
   savePremiumCodes(
     storedCodes.map((item) =>
@@ -720,7 +676,7 @@ export function getAdminSnapshot() {
     devices.set(premium.deviceId, {
       deviceId: premium.deviceId,
       expiresAt: premium.expiresAt ? new Date(premium.expiresAt).toISOString() : null,
-      premiumActive: Boolean(isPremiumActive(premium) && premium.adminGrantedCode === true),
+      premiumActive: Boolean(hasVerifiedLocalDeviceEntitlement(premium, premium.deviceId)),
       usageCount: existing?.usageCount ?? 0
     });
   }
@@ -803,6 +759,7 @@ export function setPremiumDevice(deviceId, active) {
         JSON.stringify({
           active,
           expiresAt,
+          activeDeviceId: normalized,
           paymentMethod: 'whatsapp',
           paymentId: grantId,
           adminGrantedCode: true
@@ -889,17 +846,22 @@ function upsertPremiumDevice(
   ownerEmail = '',
   adminGrantedCode = false,
   paymentId = '',
-  paymentMethod = 'razorpay'
+  paymentMethod = 'razorpay',
+  entitlementToken = '',
+  cloudApproved = false
 ) {
   const devices = getPremiumDevices();
   const nextDevice = {
     active,
     deviceId,
+    activeDeviceId: deviceId,
     expiresAt,
     ownerEmail: normalizeEmail(ownerEmail),
     adminGrantedCode: Boolean(adminGrantedCode),
     paymentId: String(paymentId || '').trim(),
     paymentMethod: String(paymentMethod || 'razorpay'),
+    entitlementToken: String(entitlementToken || '').trim(),
+    cloudApproved: Boolean(cloudApproved),
     updatedAt: new Date().toISOString()
   };
 
