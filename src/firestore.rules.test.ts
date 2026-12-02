@@ -205,10 +205,8 @@ test('Verified Razorpay payment silently binds paid deviceId independently of lo
   // 1. User can start Razorpay checkout WITHOUT signing in or typing an email
   const loggedOutStart = startRazorpayCheckout({ returnView: 'app' });
   assert.equal(loggedOutStart.ok, true);
-  assert.ok(loggedOutStart.checkoutUrl);
-  assert.ok(loggedOutStart.checkoutUrl.startsWith(RAZORPAY_PREMIUM_LINK));
-  assert.ok(loggedOutStart.checkoutUrl.includes('reference_id=device-primary-01'));
-  assert.ok(loggedOutStart.checkoutUrl.includes('notes%5Bdevice_id%5D=device-primary-01'));
+  assert.equal(loggedOutStart.checkoutUrl, RAZORPAY_PREMIUM_LINK);
+  assert.equal(loggedOutStart.checkoutUrl.includes('device-primary-01'), false);
 
   const activation = activateRazorpayPremium({
     paymentId: 'pay_RzpSuccess998877',

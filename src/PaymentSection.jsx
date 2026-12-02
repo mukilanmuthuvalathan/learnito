@@ -8,9 +8,7 @@ import {
 } from 'lucide-react';
 import { RAZORPAY_PREMIUM_LINK } from './routes.js';
 import {
-  buildRazorpayCheckoutUrl,
   checkAndSyncDeviceStatus,
-  getOrCreateDeviceId,
   getPendingRazorpayCheckout,
   startRazorpayCheckout
 } from './premium.js';
@@ -124,13 +122,7 @@ export function RazorpayPaymentSection({
     );
   }
 
-  const isEmbeddedIframe =
-    typeof window !== 'undefined' && window.self !== window.top;
-  const silentDeviceId = typeof window !== 'undefined' ? getOrCreateDeviceId() : '';
-  const checkoutHref =
-    returnUrl || silentDeviceId
-      ? buildRazorpayCheckoutUrl(returnUrl, silentDeviceId)
-      : RAZORPAY_PREMIUM_LINK;
+  const checkoutHref = RAZORPAY_PREMIUM_LINK;
   const hasPendingBackendCheck = Boolean(usage?.pendingVerification || checkoutPending || syncingStatus);
 
   return (
@@ -148,8 +140,8 @@ export function RazorpayPaymentSection({
 
       <a
         href={checkoutHref}
-        target={isEmbeddedIframe ? '_blank' : '_self'}
-        rel={isEmbeddedIframe ? 'noreferrer' : undefined}
+        target="_blank"
+        rel="noopener noreferrer"
         className="razorpay-pay-button"
         onClick={handleRazorpayClick}
         aria-label="Pay with Razorpay to unlock Premium on this device"
