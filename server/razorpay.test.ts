@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   signPremiumToken,
+  verifyFirestoreCloudPremium,
   verifyPremiumToken,
   verifyRazorpayPaymentRequest
 } from './razorpay.ts';
@@ -180,4 +181,48 @@ test('verifyRazorpayPaymentRequest verifies captured payments via Razorpay API a
     env
   );
   assert.equal(verifyPremiumToken(expired, 'dev-1', env), null);
+});
+
+test('verifyFirestoreCloudPremium rejects legacy unverified paymentIds and allows verified pay_/admin_ IDs', async () => {
+  const futureIso = new Date(Date.now() + 86400000).toISOString();
+
+  const legacyRejected = await verifyFirestoreCloudPremium({
+    idToken: 'fake-id-token',
+    uid: 'uid_1',
+    expectedDeviceId: 'dev-1',
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify({
+          fields: {
+            premiumActive: { booleanValue: true },
+            activeDeviceId: { stringValue: 'dev-1' },
+            premiumExpiresAt: { stringValue: futureIso },
+            paymentMethod: { stringValue: 'razorpay' },
+            paymentId: { stringValue: 'rzp_auto_old123' }
+          }
+        }),
+        { status: 200 }
+      )
+  });
+  assert.equal(legacyRejected, false);
+
+  const adminAllowed = await verifyFirestoreCloudPremium({
+    idToken: 'fake-id-token',
+    uid: 'uid_1',
+    expectedDeviceId: 'dev-1',
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify({
+          fields: {
+            premiumActive: { booleanValue: true },
+            activeDeviceId: { stringValue: 'dev-1' },
+            premiumExpiresAt: { stringValue: futureIso },
+            paymentMethod: { stringValue: 'razorpay' },
+            paymentId: { stringValue: 'admin_m123abc' }
+          }
+        }),
+        { status: 200 }
+      )
+  });
+  assert.equal(adminAllowed, true);
 });

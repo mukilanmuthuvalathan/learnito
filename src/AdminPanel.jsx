@@ -22,6 +22,7 @@ import {
   adminUpdateUserSubscription,
   auth,
   isAdminEmail,
+  isVerifiedCloudPaymentId,
   subscribeToAllUsersForAdmin
 } from './firebase';
 import {
@@ -44,9 +45,14 @@ const LOGO_UI_SRC = `${import.meta.env.BASE_URL}learnito-logo-small.png`;
 
 function isUserPremiumActive(user) {
   if (!user?.premiumActive) return false;
+  if (!isVerifiedCloudPaymentId(user.paymentId, user.paymentMethod)) return false;
   if (!user.premiumExpiresAt) return true;
   const exp = Date.parse(String(user.premiumExpiresAt));
   return Number.isNaN(exp) ? true : exp > Date.now();
+}
+
+function isLegacyUnverifiedUser(user) {
+  return Boolean(user?.premiumActive) && !isVerifiedCloudPaymentId(user.paymentId, user.paymentMethod);
 }
 
 function formatShortDate(isoOrTimestamp) {
@@ -750,6 +756,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                       <tbody>
                         {filteredUsers.map((account) => {
                           const active = isUserPremiumActive(account);
+                          const legacyUnverified = isLegacyUnverifiedUser(account);
                           const isUnbound = active && account.activeDeviceId === 'unbound';
                           const isRowBusy = busyUid.startsWith(`${account.uid}:`);
 
@@ -783,23 +790,27 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                                     className={
                                       active
                                         ? 'status-text-active'
-                                        : account.pendingPaymentId
+                                        : account.pendingPaymentId || legacyUnverified
                                           ? 'status-text-warn'
                                           : 'status-text-free'
                                     }
                                   >
                                     {active
                                       ? 'Premium active'
-                                      : account.pendingPaymentId
-                                        ? 'Pending payment check'
-                                        : 'Free plan'}
+                                      : legacyUnverified
+                                        ? 'Free (unverified legacy)'
+                                        : account.pendingPaymentId
+                                          ? 'Pending payment check'
+                                          : 'Free plan'}
                                   </strong>
                                   <span className="admin-user-meta tabular-nums">
                                     {active
                                       ? `Expires ${formatShortDate(account.premiumExpiresAt)}`
-                                      : account.pendingPaymentId
-                                        ? `Submitted ${formatShortDate(account.pendingPaymentAt)}`
-                                        : `Updated ${formatShortDate(account.updatedAt)}`}
+                                      : legacyUnverified
+                                        ? 'Old unverified flag blocked'
+                                        : account.pendingPaymentId
+                                          ? `Submitted ${formatShortDate(account.pendingPaymentAt)}`
+                                          : `Updated ${formatShortDate(account.updatedAt)}`}
                                   </span>
                                 </div>
                               </td>
@@ -854,15 +865,20 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                                         <ShieldCheck size={14} />
                                         {account.pendingPaymentId ? 'Approve & Grant 28d' : 'Grant 28d'}
                                       </button>
-                                      {account.pendingPaymentId && (
+                                      {(account.pendingPaymentId || legacyUnverified) && (
                                         <button
                                           type="button"
                                           className="admin-row-btn danger"
                                           disabled={isRowBusy}
-                                          onClick={() => handleCloudAction(account, 'reject_pending')}
+                                          onClick={() =>
+                                            handleCloudAction(
+                                              account,
+                                              legacyUnverified ? 'revoke' : 'reject_pending'
+                                            )
+                                          }
                                         >
                                           <ShieldOff size={14} />
-                                          Reject
+                                          {legacyUnverified ? 'Clear Legacy' : 'Reject'}
                                         </button>
                                       )}
                                     </>

@@ -449,9 +449,16 @@ export async function verifyFirestoreCloudPremium(params: {
     const premiumActive = Boolean(fields.premiumActive?.booleanValue);
     const activeDeviceId = String(fields.activeDeviceId?.stringValue || '').trim();
     const expiresAtStr = String(fields.premiumExpiresAt?.stringValue || '').trim();
+    const paymentId = String(fields.paymentId?.stringValue || '').trim();
+    const paymentMethod = String(fields.paymentMethod?.stringValue || '').trim().toLowerCase();
     const expiresMs = expiresAtStr ? Date.parse(expiresAtStr) : 0;
 
-    if (!premiumActive) return false;
+    const hasVerifiedCloudPayment =
+      RAZORPAY_PAYMENT_ID_REGEX.test(paymentId) ||
+      /^admin_[a-zA-Z0-9]{4,40}$/.test(paymentId) ||
+      (paymentMethod === 'whatsapp' && /^LA-[a-zA-Z0-9]{6,24}$/i.test(paymentId));
+
+    if (!premiumActive || !hasVerifiedCloudPayment) return false;
     if (expiresMs && expiresMs <= Date.now()) return false;
     if (!activeDeviceId || activeDeviceId === 'unbound' || activeDeviceId !== expectedDeviceId) {
       return false;

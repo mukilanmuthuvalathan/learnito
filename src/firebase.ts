@@ -190,6 +190,19 @@ export function sanitizePendingPaymentIdForRules(rawPaymentId?: string | null): 
   return /^pay_[a-zA-Z0-9]{8,64}$/.test(clean) ? clean : '';
 }
 
+export function isVerifiedCloudPaymentId(
+  rawPaymentId?: string | null,
+  rawMethod?: string | null
+): boolean {
+  const cleanId = String(rawPaymentId || '').trim();
+  const method = String(rawMethod || '').trim().toLowerCase();
+  if (!cleanId) return false;
+  if (/^pay_[A-Za-z0-9]{10,40}$/.test(cleanId)) return true;
+  if (/^admin_[a-zA-Z0-9]{4,40}$/.test(cleanId)) return true;
+  if (method === 'whatsapp' && /^LA-[a-zA-Z0-9]{6,24}$/i.test(cleanId)) return true;
+  return false;
+}
+
 export function sanitizeUserProfilePayload(raw: {
   uid?: string | null;
   email?: string | null;
@@ -406,8 +419,12 @@ export async function claimUnboundPremiumDeviceInFirestore(params: {
   }
 
   const existingData = existingSnap.data();
-  if (!existingData.premiumActive || existingData.activeDeviceId !== 'unbound') {
-    return { ok: false, error: 'No unbound Premium license to claim.' };
+  if (
+    !existingData.premiumActive ||
+    existingData.activeDeviceId !== 'unbound' ||
+    !isVerifiedCloudPaymentId(existingData.paymentId, existingData.paymentMethod)
+  ) {
+    return { ok: false, error: 'No verified unbound Premium license to claim.' };
   }
 
   try {
@@ -621,7 +638,7 @@ export async function adminUpdateUserSubscription(
     }
     if (nextPendingPaymentId) {
       nextPaymentId = nextPendingPaymentId;
-    } else if (!nextPaymentId) {
+    } else if (!isVerifiedCloudPaymentId(nextPaymentId, nextMethod)) {
       nextPaymentId = `admin_${now.toString(36)}`;
     }
     nextPendingPaymentId = '';
@@ -644,7 +661,7 @@ export async function adminUpdateUserSubscription(
     if (nextMethod === 'none') {
       nextMethod = 'razorpay';
     }
-    if (!nextPaymentId) {
+    if (!isVerifiedCloudPaymentId(nextPaymentId, nextMethod)) {
       nextPaymentId = `admin_${now.toString(36)}`;
     }
     nextPendingPaymentId = '';

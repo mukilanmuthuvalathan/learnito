@@ -147,11 +147,42 @@ test('Unpaid users NEVER get Premium: rejects unverified Razorpay activation, fa
   assert.equal(bogusAttempt.ok, false);
   assert.equal(getUsageStatus().premiumActive, false);
 
-  // 5. Forged unverified localStorage learnito_premium entry does NOT unlock Premium
+  // 5. Forged or legacy unverified localStorage entries do NOT unlock Premium and get purged
   store.set('learnito_premium', JSON.stringify({ active: true, expiresAt: Date.now() + 86400000 }));
   assert.equal(getUsageStatus().premiumActive, false);
 
-  // 6. Fake URL query parameters (?payment_status=paid, ?status=paid) or Razorpay referrer do NOT unlock Premium
+  store.set(
+    'learnito_email_subscriptions',
+    JSON.stringify([
+      {
+        email: 'freeuser@gmail.com',
+        active: true,
+        cloudApproved: true,
+        activeDeviceId: 'device-primary-01',
+        paymentMethod: 'razorpay',
+        paymentId: 'rzp_auto_legacy123',
+        expiresAt: Date.now() + 86400000
+      }
+    ])
+  );
+  assert.equal(getUsageStatus().premiumActive, false);
+
+  // 6. Legacy pre-fix Firestore documents (e.g. rzp_auto_... / rzp_verified_... / empty paymentId) are rejected
+  for (const legacyId of ['', 'rzp_auto_12345', 'rzp_verified_999', 'rzp_link_abc']) {
+    const synced = syncCloudEmailSubscription({
+      uid: 'uid_free',
+      email: 'freeuser@gmail.com',
+      premiumActive: true,
+      premiumExpiresAt: new Date(Date.now() + 86400000).toISOString(),
+      activeDeviceId: 'device-primary-01',
+      paymentMethod: 'razorpay',
+      paymentId: legacyId
+    });
+    assert.equal(synced, null);
+    assert.equal(getUsageStatus().premiumActive, false);
+  }
+
+  // 7. Fake URL query parameters (?payment_status=paid, ?status=paid) or Razorpay referrer do NOT unlock Premium
   assert.equal(detectRazorpayPaymentFromUrl('?payment_status=paid').detected, false);
   assert.equal(detectRazorpayPaymentFromUrl('?status=paid').detected, false);
   assert.equal(detectRazorpayPaymentFromUrl('?payment=success').detected, false);

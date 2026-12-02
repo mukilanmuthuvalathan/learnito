@@ -12,6 +12,7 @@ import {
   checkGoogleAuthDomainStatus,
   claimUnboundPremiumDeviceInFirestore,
   googleProvider,
+  isVerifiedCloudPaymentId,
   submitPendingPaymentInFirestore,
   subscribeToUserProfile,
   syncAuthenticatedUserProfile,
@@ -172,7 +173,10 @@ export function AuthProvider({ children }) {
       const unsubscribeProfile = subscribeToUserProfile(firebaseUser.uid, (profile) => {
         if (!profile) return;
         const expiresMs = profile.premiumExpiresAt ? Date.parse(String(profile.premiumExpiresAt)) : 0;
-        const isStillValid = Boolean(profile.premiumActive) && (!expiresMs || expiresMs > Date.now());
+        const isStillValid =
+          Boolean(profile.premiumActive) &&
+          isVerifiedCloudPaymentId(profile.paymentId, profile.paymentMethod) &&
+          (!expiresMs || expiresMs > Date.now());
         if (isStillValid && String(profile.activeDeviceId || '').trim() === 'unbound') {
           const currentDeviceId = getOrCreateDeviceId();
           claimUnboundPremiumDeviceInFirestore({
