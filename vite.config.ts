@@ -252,8 +252,8 @@ export default defineConfig({
             urlPattern: ({ request }) => request.mode === 'navigate' || request.destination === 'document',
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'study-notes-pages-v3',
-              networkTimeoutSeconds: 3
+              cacheName: 'study-notes-pages-v4',
+              networkTimeoutSeconds: 8
             }
           }
         ]

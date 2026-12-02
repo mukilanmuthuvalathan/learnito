@@ -47,28 +47,53 @@ export function RazorpayPaymentSection({
 
   const onActivatedRef = useRef(onActivated);
   onActivatedRef.current = onActivated;
-  const checkedOnMountEmailRef = useRef('');
+  const lastCheckTimestampRef = useRef(0);
+  const inFlightCheckRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (usage?.premiumActive || usage?.deviceConflict) return;
-    const saved = getSavedPaymentEmail();
-    if (!saved || !isValidPaymentEmail(saved)) return;
-    if (checkedOnMountEmailRef.current === saved) return;
-    checkedOnMountEmailRef.current = saved;
+    if (typeof window === 'undefined') return undefined;
+    if (usage?.premiumActive || usage?.deviceConflict) return undefined;
 
     let cancelled = false;
-    checkAndSyncEmailDeviceLock(saved).then((res) => {
-      if (cancelled) return;
-      if (res?.unlocked && onActivatedRef.current) {
-        onActivatedRef.current(
-          `Payment verified for ${saved}! Premium is now active on this single device for 28 days.`
-        );
-      }
-    });
+    const runSyncCheck = (force = false) => {
+      const saved = getSavedPaymentEmail();
+      if (!saved || !isValidPaymentEmail(saved)) return;
+      const now = Date.now();
+      if (inFlightCheckRef.current) return;
+      if (!force && now - lastCheckTimestampRef.current < 10000) return;
+
+      inFlightCheckRef.current = true;
+      lastCheckTimestampRef.current = now;
+      checkAndSyncEmailDeviceLock(saved)
+        .then((res) => {
+          if (cancelled) return;
+          if (res?.unlocked && onActivatedRef.current) {
+            onActivatedRef.current(
+              `Payment verified for ${saved}! Premium is now active on this single device for 28 days.`
+            );
+          }
+        })
+        .finally(() => {
+          inFlightCheckRef.current = false;
+        });
+    };
+
+    runSyncCheck(false);
+
+    const handleResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      runSyncCheck(false);
+    };
+
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
 
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
     };
   }, [usage?.premiumActive, usage?.deviceConflict]);
 

@@ -85,10 +85,24 @@ const GA_MEASUREMENT_ID = 'G-5V26Y64H1J';
 let learnitoSwRefreshing = false;
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   const hadController = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || learnitoSwRefreshing) return;
+  const triggerSafeReload = () => {
+    if (learnitoSwRefreshing) return;
     learnitoSwRefreshing = true;
     window.location.reload();
+  };
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    triggerSafeReload();
+  });
+
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event?.data?.type === 'LEARNITO_SW_ACTIVATED' && hadController) {
+      if (!sessionStorage.getItem('learnito_sw_reloaded_v4')) {
+        sessionStorage.setItem('learnito_sw_reloaded_v4', '1');
+        triggerSafeReload();
+      }
+    }
   });
 }
 
@@ -96,21 +110,31 @@ const updateServiceWorker = registerSW({
   immediate: true,
   onNeedRefresh() {
     window.dispatchEvent(new Event('learnito-update-ready'));
+    updateServiceWorker(true).catch(() => {});
   },
   onRegisteredSW(_, registration) {
     if (!registration) return;
 
-    registration.update().catch(() => {});
+    const checkSwUpdate = () => {
+      registration.update().catch(() => {});
+      if (registration.waiting) {
+        registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+    };
+
+    checkSwUpdate();
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        registration.update().catch(() => {});
+        checkSwUpdate();
       }
     });
 
-    window.setInterval(() => {
-      registration.update().catch(() => {});
-    }, 60 * 60 * 1000);
+    window.addEventListener('pageshow', checkSwUpdate);
+    window.addEventListener('focus', checkSwUpdate);
+    window.addEventListener('online', checkSwUpdate);
+
+    window.setInterval(checkSwUpdate, 15 * 60 * 1000);
   }
 });
 

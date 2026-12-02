@@ -1,12 +1,16 @@
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      let hadLegacyHtmlCache = false;
+      let hadStalePageCache = false;
       try {
         const cacheNames = await caches.keys();
         for (const name of cacheNames) {
-          if (name === 'study-notes-pages') {
-            hadLegacyHtmlCache = true;
+          if (
+            name === 'study-notes-pages' ||
+            name === 'study-notes-pages-v2' ||
+            name === 'study-notes-pages-v3'
+          ) {
+            hadStalePageCache = true;
             await caches.delete(name);
           } else if (name.includes('workbox-precache')) {
             const cache = await caches.open(name);
@@ -16,7 +20,7 @@ self.addEventListener('activate', (event) => {
               return /\.html$/i.test(pathname) || pathname === '/';
             });
             if (htmlKeys.length > 0) {
-              hadLegacyHtmlCache = true;
+              hadStalePageCache = true;
               await Promise.all(htmlKeys.map((req) => cache.delete(req)));
             }
           }
@@ -27,15 +31,14 @@ self.addEventListener('activate', (event) => {
 
       await self.clients.claim();
 
-      if (!hadLegacyHtmlCache) return;
-
       try {
         const windowClients = await self.clients.matchAll({
           type: 'window',
           includeUncontrolled: true
         });
         for (const client of windowClients) {
-          if ('navigate' in client && client.url) {
+          client.postMessage({ type: 'LEARNITO_SW_ACTIVATED' });
+          if (hadStalePageCache && 'navigate' in client && client.url) {
             try {
               await client.navigate(client.url);
             } catch {
