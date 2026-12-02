@@ -15,12 +15,12 @@ const SECTIONS = [
     body: 'Premium unlocks unlimited note generation and Learnito AI Chat for 28 days.'
   },
   {
-    title: 'Instant Razorpay payment',
-    body: 'Sign in with your email first, then pay via Razorpay to automatically unlock 28-day Premium for your account.'
+    title: 'Verified Razorpay payment',
+    body: 'Sign in with your email first, complete payment via Razorpay, and verify your Payment ID (pay_...) to unlock 28-day Premium.'
   },
   {
-    title: 'Safe and secure',
-    body: 'Sign in with your email before paying via Razorpay so your 28-day Premium access activates automatically.'
+    title: 'Single-device access',
+    body: 'Premium unlocks only after your payment is verified and stays bound to the single device used during activation.'
   }
 ];
 
@@ -96,16 +96,16 @@ export default function PremiumPage({ onNavigate, onUsageChange }) {
       <section className="info-card info-spotlight premium-page-box" aria-labelledby="premium-activate-heading">
         <div className="premium-page-grid single-column">
           <div>
-            <p className="eyebrow">{usage.premiumActive ? 'Active status' : 'Instant Razorpay Payment'}</p>
+            <p className="eyebrow">{usage.premiumActive ? 'Active status' : 'Verified Razorpay Payment'}</p>
             <h2 id="premium-activate-heading">
               {usage.premiumActive
                 ? `Premium is active${usage.boundEmail ? ` for ${usage.boundEmail}` : ' on this device'}`
-                : 'Pay with Razorpay (Automatic Activation)'}
+                : 'Pay with Razorpay & Verify Payment'}
             </h2>
             <p>
               {usage.premiumActive
                 ? 'Unlimited note generation and Learnito AI Chat are enabled for your account.'
-                : `${usage.count}/${usage.limit} free generated notes used this month. Sign in with your email first, then complete Razorpay checkout to automatically unlock Premium.`}
+                : `${usage.count}/${usage.limit} free generated notes used this month. Sign in with your email, finish payment on Razorpay, and verify your Payment ID (pay_...) to unlock Premium.`}
             </p>
 
             <RazorpayPaymentSection

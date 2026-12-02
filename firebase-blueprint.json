@@ -60,8 +60,25 @@
         },
         "paymentId": {
           "type": "string",
-          "description": "Razorpay payment reference or activation code.",
+          "description": "Verified Razorpay payment reference or admin activation reference.",
           "maxLength": 128
+        },
+        "pendingPaymentId": {
+          "type": "string",
+          "description": "Optional Razorpay Payment ID submitted by user awaiting verification.",
+          "maxLength": 128,
+          "pattern": "^(|pay_[a-zA-Z0-9]{8,64})$"
+        },
+        "pendingDeviceId": {
+          "type": "string",
+          "description": "Optional single Device ID awaiting payment verification.",
+          "maxLength": 128,
+          "pattern": "^(|[a-zA-Z0-9_\\-]+)$"
+        },
+        "pendingPaymentAt": {
+          "type": "string",
+          "description": "Optional ISO timestamp when pending payment verification was submitted.",
+          "maxLength": 64
         },
         "createdAt": {
           "type": "string",

@@ -223,11 +223,7 @@ function App() {
   useEffect(() => {
     if (!authReady) return;
     const pending = getPendingRazorpayCheckout();
-    const detected = detectRazorpayPaymentFromUrl(
-      window.location.search,
-      typeof document !== 'undefined' ? document.referrer : '',
-      Boolean(pending)
-    );
+    const detected = detectRazorpayPaymentFromUrl(window.location.search);
     if (!detected.detected) return;
 
     const targetView = pending?.returnView === 'chat' ? 'chat' : 'app';
@@ -236,17 +232,30 @@ function App() {
 
     const targetEmail = user?.email || pending?.email || '';
     if (!targetEmail) {
-      setError('Please sign in with the email used for Razorpay payment to activate Premium.');
+      setError('Please sign in with the email used for Razorpay payment to verify Premium.');
       return;
     }
 
-    activateRazorpayForCurrentUser({ paymentId: detected.paymentId }).then((res) => {
+    activateRazorpayForCurrentUser({
+      paymentId: detected.paymentId,
+      paymentLinkId: detected.paymentLinkId,
+      paymentLinkReferenceId: detected.paymentLinkReferenceId,
+      paymentLinkStatus: detected.paymentLinkStatus,
+      signature: detected.signature
+    }).then((res) => {
       setUsage(getUsageStatus());
       if (res.ok) {
         setView(targetView);
-        setMessage(`Razorpay payment successful! Premium is now active for ${targetEmail}.`);
+        setMessage(`Razorpay payment verified! Premium is now active for ${targetEmail}.`);
         setError('');
         setStatus('Premium is activated');
+      } else if (res.pendingVerification) {
+        setMessage(
+          res.message ||
+            `Payment ID ${detected.paymentId} submitted for verification. Premium activates once confirmed.`
+        );
+        setError('');
+        setStatus('Payment verification pending');
       } else if (res.error) {
         setError(res.error);
         setStatus('Premium activation blocked');
@@ -770,8 +779,8 @@ function App() {
               <ul className="premium-benefits">
                 <li>10 free notes every month</li>
                 <li>Premium gives unlimited notes + Learnito AI Chat for 28 days</li>
-                <li>Instant Razorpay payment</li>
-                <li>Safe and secure online payment</li>
+                <li>Verified Razorpay payment only</li>
+                <li>Locked to your single paid device</li>
               </ul>
             )}
 

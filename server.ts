@@ -7,6 +7,10 @@ import {
   mapLearnitoApiError,
   type LearnitoChatRequest
 } from './server/learnitoAi.ts';
+import {
+  verifyRazorpayPaymentRequest,
+  type VerifyPaymentInput
+} from './server/razorpay.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = import.meta.dirname;
@@ -20,6 +24,20 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.post('/api/verify-razorpay-payment', async (req, res) => {
+    const body = (req.body || {}) as VerifyPaymentInput;
+    try {
+      const result = await verifyRazorpayPaymentRequest(body);
+      res.status(result.status).json(result);
+    } catch {
+      res.status(400).json({
+        ok: false,
+        verified: false,
+        error: 'Invalid payment verification request.'
+      });
+    }
   });
 
   app.post('/api/learnito-chat', async (req, res) => {

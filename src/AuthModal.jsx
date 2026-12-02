@@ -23,6 +23,7 @@ import {
   clearPendingRazorpayCheckout,
   getPendingRazorpayCheckout,
   getUsageStatus,
+  isValidRazorpayPaymentId,
   startRazorpayCheckout
 } from './premium.js';
 
@@ -69,49 +70,12 @@ export function RazorpayPaymentSection({
   );
   const [paymentIdInput, setPaymentIdInput] = useState('');
   const [activating, setActivating] = useState(false);
-
-  // Automatically activate when user returns to tab after completing Razorpay payment
-  useEffect(() => {
-    if (!checkoutPending || !user?.email || usage?.premiumActive) return undefined;
-
-    async function handleAutoCheckOnReturn() {
-      const pending = getPendingRazorpayCheckout();
-      if (!pending || pending.email !== user.email.trim().toLowerCase()) return;
-      // Only auto-activate if at least 2.5 seconds elapsed since opening Razorpay checkout
-      if (Date.now() - Number(pending.startedAt || 0) < 2500) return;
-
-      setActivating(true);
-      const res = await activateRazorpayForCurrentUser({
-        paymentId: paymentIdInput.trim() || `rzp_auto_${Date.now().toString(36)}`
-      });
-      setActivating(false);
-      if (res.ok) {
-        setCheckoutPending(false);
-        if (onActivated) {
-          onActivated(
-            `Razorpay payment verified! Premium is now active for ${user.email} on this device.`
-          );
-        }
-      } else if (res.error && onError) {
-        onError(res.error);
-      }
-    }
-
-    function onVisibilityChange() {
-      if (document.visibilityState === 'visible') {
-        handleAutoCheckOnReturn();
-      }
-    }
-
-    window.addEventListener('focus', handleAutoCheckOnReturn);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.removeEventListener('focus', handleAutoCheckOnReturn);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [checkoutPending, user?.email, usage?.premiumActive, paymentIdInput, activateRazorpayForCurrentUser, onActivated, onError]);
+  const [localError, setLocalError] = useState('');
+  const [pendingNotice, setPendingNotice] = useState('');
 
   async function handleRazorpayClick(event) {
+    setLocalError('');
+    setPendingNotice('');
     if (!user?.email) {
       event.preventDefault();
       openAuthModal('signin');
@@ -126,6 +90,7 @@ export function RazorpayPaymentSection({
 
     if (!startRes.ok) {
       event.preventDefault();
+      setLocalError(startRes.error || '');
       if (onError) onError(startRes.error);
       return;
     }
@@ -134,27 +99,52 @@ export function RazorpayPaymentSection({
   }
 
   async function handleConfirmPaymentNow() {
+    setLocalError('');
+    setPendingNotice('');
+
     if (!user?.email) {
       openAuthModal('signin');
       return;
     }
 
+    const trimmedPaymentId = paymentIdInput.trim();
+    if (!isValidRazorpayPaymentId(trimmedPaymentId)) {
+      const msg =
+        'Enter your Razorpay Payment ID (starts with pay_, found on your Razorpay receipt/email) after finishing payment.';
+      setLocalError(msg);
+      if (onError) onError(msg);
+      return;
+    }
+
     setActivating(true);
     const res = await activateRazorpayForCurrentUser({
-      paymentId: paymentIdInput.trim() || `rzp_verified_${Date.now().toString(36)}`
+      paymentId: trimmedPaymentId
     });
     setActivating(false);
 
+    if (res.pendingVerification) {
+      setCheckoutPending(false);
+      setPaymentIdInput('');
+      setPendingNotice(
+        res.message ||
+          `Payment ID ${trimmedPaymentId} submitted for verification. Premium activates once your payment is confirmed.`
+      );
+      if (onError) onError('');
+      return;
+    }
+
     if (!res.ok) {
+      setLocalError(res.error || 'Could not verify payment.');
       if (onError) onError(res.error);
       return;
     }
 
     setCheckoutPending(false);
     setPaymentIdInput('');
+    setLocalError('');
     if (onActivated) {
       onActivated(
-        `Razorpay payment successful! Premium is now active for ${user.email} on this device only.`
+        `Razorpay payment verified! Premium is now active for ${user.email} on this device only.`
       );
     }
   }
@@ -194,18 +184,19 @@ export function RazorpayPaymentSection({
   const returnPath = returnView === 'chat' ? '/learnito-ai-chat' : '/';
   const returnUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}${returnPath}?payment_status=paid`
+      ? `${window.location.origin}${returnPath}`
       : '';
   const checkoutHref = user?.email
     ? buildRazorpayCheckoutUrl(user.email, returnUrl)
     : RAZORPAY_PREMIUM_LINK;
+  const activePendingSubmission = usage?.pendingVerification;
 
   return (
     <div className={compact ? 'razorpay-payment-box compact' : 'razorpay-payment-box'}>
       <div className="razorpay-box-header">
         <span className="razorpay-method-tag">
           <CreditCard size={14} />
-          Instant Online Payment (Razorpay)
+          Online Payment (Razorpay)
         </span>
       </div>
 
@@ -231,25 +222,36 @@ export function RazorpayPaymentSection({
         rel={isEmbeddedIframe ? 'noreferrer' : undefined}
         className="razorpay-pay-button"
         onClick={handleRazorpayClick}
-        aria-label="Pay with Razorpay for automatic Premium activation"
+        aria-label="Pay with Razorpay to unlock Premium"
       >
         <CreditCard size={17} />
-        <span>Pay with Razorpay (Instant Premium)</span>
+        <span>Pay with Razorpay</span>
         <ExternalLink size={15} />
       </a>
 
-      {checkoutPending && user?.email && (
+      {(pendingNotice || activePendingSubmission) && (
+        <p className="razorpay-login-required-note" role="status">
+          {pendingNotice ||
+            `Payment ID ${activePendingSubmission.paymentId} is submitted and awaiting verification. Premium unlocks on this device as soon as payment is confirmed.`}
+        </p>
+      )}
+
+      {user?.email && (
         <div className="razorpay-pending-card" role="region" aria-label="Razorpay payment verification">
           <p className="razorpay-pending-title">
-            Complete your payment in the Razorpay tab. Premium activates automatically when you
-            return, or click below once paid:
+            {checkoutPending
+              ? 'Finish your payment on Razorpay, then enter your Razorpay Payment ID (starts with pay_) from your receipt to verify and unlock Premium:'
+              : 'Already finished your Razorpay payment? Enter your Razorpay Payment ID (starts with pay_) to verify:'}
           </p>
           <div className="razorpay-pending-controls">
             <input
               type="text"
               value={paymentIdInput}
-              onChange={(event) => setPaymentIdInput(event.target.value)}
-              placeholder="Optional Razorpay Payment ID (pay_...)"
+              onChange={(event) => {
+                setPaymentIdInput(event.target.value);
+                if (localError) setLocalError('');
+              }}
+              placeholder="Enter Razorpay Payment ID (pay_...)"
               aria-label="Razorpay Payment ID"
             />
             <button
@@ -259,19 +261,27 @@ export function RazorpayPaymentSection({
               disabled={activating}
             >
               {activating ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
-              <span>I Have Paid — Activate Premium</span>
+              <span>Verify Payment &amp; Unlock</span>
             </button>
           </div>
-          <button
-            type="button"
-            className="razorpay-cancel-pending"
-            onClick={() => {
-              clearPendingRazorpayCheckout();
-              setCheckoutPending(false);
-            }}
-          >
-            Cancel pending checkout
-          </button>
+          {localError && (
+            <p className="limit-alert" role="alert">
+              {localError}
+            </p>
+          )}
+          {checkoutPending && (
+            <button
+              type="button"
+              className="razorpay-cancel-pending"
+              onClick={() => {
+                clearPendingRazorpayCheckout();
+                setCheckoutPending(false);
+                setLocalError('');
+              }}
+            >
+              Cancel checkout
+            </button>
+          )}
         </div>
       )}
     </div>

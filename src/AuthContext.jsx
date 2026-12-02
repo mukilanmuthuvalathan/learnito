@@ -8,10 +8,11 @@ import {
   updateProfile
 } from 'firebase/auth';
 import {
-  activateUserPremiumInFirestore,
   auth,
   checkGoogleAuthDomainStatus,
+  claimUnboundPremiumDeviceInFirestore,
   googleProvider,
+  submitPendingPaymentInFirestore,
   subscribeToUserProfile,
   syncAuthenticatedUserProfile,
   validateSignInFields,
@@ -19,7 +20,10 @@ import {
 } from './firebase';
 import {
   activateRazorpayPremium,
+  clearPendingRazorpayCheckout,
   getOrCreateDeviceId,
+  isValidRazorpayPaymentId,
+  savePendingPaymentSubmission,
   setCurrentAuthEmail,
   syncCloudEmailSubscription
 } from './premium.js';
@@ -171,18 +175,9 @@ export function AuthProvider({ children }) {
         const isStillValid = Boolean(profile.premiumActive) && (!expiresMs || expiresMs > Date.now());
         if (isStillValid && String(profile.activeDeviceId || '').trim() === 'unbound') {
           const currentDeviceId = getOrCreateDeviceId();
-          activateUserPremiumInFirestore({
+          claimUnboundPremiumDeviceInFirestore({
             uid: firebaseUser.uid,
-            email: String(profile.email || firebaseUser.email || ''),
-            displayName: String(profile.displayName || firebaseUser.displayName || ''),
-            photoURL: String(profile.photoURL || firebaseUser.photoURL || ''),
-            provider: profile.provider === 'password' ? 'password' : 'google.com',
-            deviceId: currentDeviceId,
-            paymentMethod: profile.paymentMethod === 'whatsapp' ? 'whatsapp' : 'razorpay',
-            paymentId: String(profile.paymentId || ''),
-            expiresAtIso:
-              String(profile.premiumExpiresAt || '') ||
-              new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString()
+            deviceId: currentDeviceId
           }).catch(() => {});
           return;
         }
@@ -385,7 +380,13 @@ export function AuthProvider({ children }) {
     setFirebaseUser(null);
   }
 
-  async function activateRazorpayForCurrentUser({ paymentId = '' } = {}) {
+  async function activateRazorpayForCurrentUser({
+    paymentId = '',
+    paymentLinkId = '',
+    paymentLinkReferenceId = '',
+    paymentLinkStatus = '',
+    signature = ''
+  } = {}) {
     if (!currentUser?.email) {
       openAuthModal(
         'signin',
@@ -394,41 +395,88 @@ export function AuthProvider({ children }) {
       return {
         ok: false,
         requiresAuth: true,
-        error: 'Please sign in with Google or Email & Password before activating Razorpay Premium.'
+        error: 'Please sign in with Google or Email & Password before verifying Razorpay payment.'
+      };
+    }
+
+    const cleanPaymentId = String(paymentId || '').trim();
+    if (!isValidRazorpayPaymentId(cleanPaymentId)) {
+      return {
+        ok: false,
+        error:
+          'Please enter a valid Razorpay Payment ID (starts with pay_, found in your Razorpay payment confirmation).'
       };
     }
 
     const deviceId = getOrCreateDeviceId();
-    const localResult = activateRazorpayPremium({
-      email: currentUser.email,
-      uid: currentUser.uid,
-      paymentId,
-      deviceId
-    });
 
-    if (!localResult.ok) {
-      return localResult;
+    let response;
+    let payload = {};
+    try {
+      response = await fetch('/api/verify-razorpay-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paymentId: cleanPaymentId,
+          email: currentUser.email,
+          uid: currentUser.uid,
+          deviceId,
+          paymentLinkId,
+          paymentLinkReferenceId,
+          paymentLinkStatus,
+          signature
+        })
+      });
+      payload = await response.json().catch(() => ({}));
+    } catch {
+      return {
+        ok: false,
+        error: 'Could not reach payment verification server. Please check your connection and try again.'
+      };
     }
 
-    if (auth.currentUser && auth.currentUser.uid === currentUser.uid) {
-      const cloudResult = await activateUserPremiumInFirestore({
-        uid: currentUser.uid,
+    if (response.ok && payload?.verified && payload?.entitlementToken) {
+      return activateRazorpayPremium({
         email: currentUser.email,
-        displayName: currentUser.displayName,
-        photoURL: currentUser.photoURL,
-        provider: currentUser.provider,
+        uid: currentUser.uid,
+        paymentId: payload.paymentId || cleanPaymentId,
         deviceId,
-        paymentMethod: 'razorpay',
-        paymentId: localResult.subscription.paymentId,
-        expiresAtIso: localResult.subscription.expiresAtIso
-      }).catch(() => ({ ok: true }));
-
-      if (!cloudResult.ok) {
-        return cloudResult;
-      }
+        entitlementToken: payload.entitlementToken,
+        expiresAt: payload.expiresAt,
+        expiresAtIso: payload.expiresAtIso
+      });
     }
 
-    return localResult;
+    if (payload?.pendingVerification) {
+      savePendingPaymentSubmission({
+        email: currentUser.email,
+        paymentId: cleanPaymentId,
+        deviceId
+      });
+      clearPendingRazorpayCheckout();
+      if (auth.currentUser && auth.currentUser.uid === currentUser.uid) {
+        await submitPendingPaymentInFirestore({
+          uid: currentUser.uid,
+          paymentId: cleanPaymentId,
+          deviceId
+        }).catch(() => {});
+      }
+      return {
+        ok: false,
+        pendingVerification: true,
+        paymentId: cleanPaymentId,
+        message:
+          payload.message ||
+          `Payment ID ${cleanPaymentId} submitted for verification. Premium activates once your payment is confirmed.`
+      };
+    }
+
+    return {
+      ok: false,
+      error:
+        payload?.error ||
+        'Payment could not be verified yet. Please finish your Razorpay payment and try again.'
+    };
   }
 
   const value = useMemo(

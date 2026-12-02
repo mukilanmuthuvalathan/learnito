@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import PageLayout, { PageLink } from './PageLayout.jsx';
 import { RazorpayPaymentSection } from '../AuthModal.jsx';
+import { getFirebaseIdToken } from '../firebase';
 import { deleteNote, getNotes, saveNote } from '../storage.js';
 import { WHATSAPP_PREMIUM_LINK } from '../routes.js';
 import {
@@ -338,6 +339,7 @@ export default function LearnitoChatPage({
     const assistantId = createMessageId();
 
     try {
+      const idToken = await getFirebaseIdToken();
       const response = await fetch('/api/learnito-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -350,7 +352,10 @@ export default function LearnitoChatPage({
             mimeType: file.mimeType,
             data: file.data
           })),
-          premiumProof
+          premiumProof: {
+            ...premiumProof,
+            idToken
+          }
         })
       });
 

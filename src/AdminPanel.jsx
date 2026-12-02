@@ -175,6 +175,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
 
   const metrics = useMemo(() => {
     const activeCloudPremium = cloudUsers.filter(isUserPremiumActive);
+    const pendingPayments = cloudUsers.filter((u) => Boolean(u.pendingPaymentId));
     const razorpayPremium = activeCloudPremium.filter((u) => u.paymentMethod === 'razorpay');
     const localPremiumDevices = snapshot.devices.filter((d) => d.premiumActive).length;
     const localMonthlyNotes = snapshot.usage.reduce((sum, row) => sum + row.count, 0);
@@ -182,6 +183,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
     return {
       totalUsers: cloudUsers.length,
       activePremium: isVerifiedAdminGmail ? activeCloudPremium.length : localPremiumDevices,
+      pendingCount: pendingPayments.length,
       razorpayCount: razorpayPremium.length,
       codesCount: snapshot.codes.length,
       localDevicesCount: snapshot.devices.length,
@@ -193,6 +195,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
     const queryText = searchQuery.trim().toLowerCase();
     return cloudUsers.filter((item) => {
       const active = isUserPremiumActive(item);
+      if (statusFilter === 'pending' && !item.pendingPaymentId) return false;
       if (statusFilter === 'premium' && !active) return false;
       if (statusFilter === 'free' && active) return false;
       if (statusFilter === 'razorpay' && !(active && item.paymentMethod === 'razorpay')) return false;
@@ -203,6 +206,7 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
         item.displayName.toLowerCase().includes(queryText) ||
         item.email.toLowerCase().includes(queryText) ||
         item.paymentId.toLowerCase().includes(queryText) ||
+        item.pendingPaymentId.toLowerCase().includes(queryText) ||
         item.activeDeviceId.toLowerCase().includes(queryText)
       );
     });
@@ -295,10 +299,11 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
         setError(res.error || 'Could not update this user subscription.');
       } else {
         const labels = {
-          grant_28d: `Granted 28-day Premium to ${targetUser.email}.`,
+          grant_28d: `Verified and granted 28-day Premium to ${targetUser.email}.`,
           extend_28d: `Extended Premium by +28 days for ${targetUser.email}.`,
           reset_device: `Reset single-device lock for ${targetUser.email}. Their next login will bind automatically to their new device.`,
-          revoke: `Revoked Premium access for ${targetUser.email}.`
+          revoke: `Revoked Premium access for ${targetUser.email}.`,
+          reject_pending: `Cleared pending payment submission for ${targetUser.email}.`
         };
         setMessage(labels[action] || `Updated subscription for ${targetUser.email}.`);
       }
@@ -685,6 +690,10 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                   <div className="admin-filter-group" role="group" aria-label="Filter accounts">
                     {[
                       { id: 'all', label: 'All' },
+                      {
+                        id: 'pending',
+                        label: metrics.pendingCount ? `Pending (${metrics.pendingCount})` : 'Pending'
+                      },
                       { id: 'premium', label: 'Premium' },
                       { id: 'free', label: 'Free' },
                       { id: 'razorpay', label: 'Razorpay' },
@@ -770,13 +779,27 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                               </td>
                               <td>
                                 <div className="admin-status-cell">
-                                  <strong className={active ? 'status-text-active' : 'status-text-free'}>
-                                    {active ? 'Premium active' : 'Free plan'}
+                                  <strong
+                                    className={
+                                      active
+                                        ? 'status-text-active'
+                                        : account.pendingPaymentId
+                                          ? 'status-text-warn'
+                                          : 'status-text-free'
+                                    }
+                                  >
+                                    {active
+                                      ? 'Premium active'
+                                      : account.pendingPaymentId
+                                        ? 'Pending payment check'
+                                        : 'Free plan'}
                                   </strong>
                                   <span className="admin-user-meta tabular-nums">
                                     {active
                                       ? `Expires ${formatShortDate(account.premiumExpiresAt)}`
-                                      : `Updated ${formatShortDate(account.updatedAt)}`}
+                                      : account.pendingPaymentId
+                                        ? `Submitted ${formatShortDate(account.pendingPaymentAt)}`
+                                        : `Updated ${formatShortDate(account.updatedAt)}`}
                                   </span>
                                 </div>
                               </td>
@@ -787,7 +810,9 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                                       ? 'Razorpay'
                                       : account.paymentMethod === 'whatsapp'
                                         ? 'WhatsApp / Code'
-                                        : 'No payment'}
+                                        : account.pendingPaymentId
+                                          ? `Pending Razorpay · ${account.pendingPaymentId}`
+                                          : 'No payment'}
                                     {account.paymentId ? ` · ${account.paymentId}` : ''}
                                   </span>
                                   {active ? (
@@ -807,6 +832,10 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                                         {copiedId === account.uid ? <Check size={13} /> : <Copy size={13} />}
                                       </button>
                                     )
+                                  ) : account.pendingDeviceId ? (
+                                    <span className="admin-user-meta">
+                                      Device {account.pendingDeviceId}
+                                    </span>
                                   ) : (
                                     <span className="admin-user-meta">No bound device</span>
                                   )}
@@ -815,15 +844,28 @@ export default function AdminPanel({ onBack, onNavigate, onUsageChange }) {
                               <td className="admin-td-actions">
                                 <div className="admin-row-actions">
                                   {!active ? (
-                                    <button
-                                      type="button"
-                                      className="admin-row-btn primary"
-                                      disabled={isRowBusy}
-                                      onClick={() => handleCloudAction(account, 'grant_28d')}
-                                    >
-                                      <ShieldCheck size={14} />
-                                      Grant 28d
-                                    </button>
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="admin-row-btn primary"
+                                        disabled={isRowBusy}
+                                        onClick={() => handleCloudAction(account, 'grant_28d')}
+                                      >
+                                        <ShieldCheck size={14} />
+                                        {account.pendingPaymentId ? 'Approve & Grant 28d' : 'Grant 28d'}
+                                      </button>
+                                      {account.pendingPaymentId && (
+                                        <button
+                                          type="button"
+                                          className="admin-row-btn danger"
+                                          disabled={isRowBusy}
+                                          onClick={() => handleCloudAction(account, 'reject_pending')}
+                                        >
+                                          <ShieldOff size={14} />
+                                          Reject
+                                        </button>
+                                      )}
+                                    </>
                                   ) : (
                                     <>
                                       <button

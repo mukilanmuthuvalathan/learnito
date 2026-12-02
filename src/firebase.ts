@@ -10,7 +10,8 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
-  setDoc
+  setDoc,
+  updateDoc
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -172,6 +173,9 @@ export interface SanitizedUserProfileInput {
   activeDeviceId: string;
   paymentMethod: PaymentMethodType;
   paymentId: string;
+  pendingPaymentId?: string;
+  pendingDeviceId?: string;
+  pendingPaymentAt?: string;
 }
 
 export function sanitizeDeviceIdForRules(rawDeviceId?: string | null): string {
@@ -179,6 +183,11 @@ export function sanitizeDeviceIdForRules(rawDeviceId?: string | null): string {
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '-')
     .slice(0, 128);
+}
+
+export function sanitizePendingPaymentIdForRules(rawPaymentId?: string | null): string {
+  const clean = String(rawPaymentId || '').trim().slice(0, 128);
+  return /^pay_[a-zA-Z0-9]{8,64}$/.test(clean) ? clean : '';
 }
 
 export function sanitizeUserProfilePayload(raw: {
@@ -192,6 +201,9 @@ export function sanitizeUserProfilePayload(raw: {
   activeDeviceId?: string | null;
   paymentMethod?: string | null;
   paymentId?: string | null;
+  pendingPaymentId?: string | null;
+  pendingDeviceId?: string | null;
+  pendingPaymentAt?: string | null;
 }): SanitizedUserProfileInput {
   const uid = String(raw.uid || '')
     .trim()
@@ -215,7 +227,7 @@ export function sanitizeUserProfilePayload(raw: {
     rawMethod === 'razorpay' || rawMethod === 'whatsapp' ? rawMethod : 'none';
   const paymentId = String(raw.paymentId || '').trim().slice(0, 128);
 
-  return {
+  const result: SanitizedUserProfileInput = {
     uid,
     email,
     displayName,
@@ -227,6 +239,19 @@ export function sanitizeUserProfilePayload(raw: {
     paymentMethod: premiumActive ? paymentMethod : 'none',
     paymentId: premiumActive ? paymentId : ''
   };
+
+  if (raw.pendingPaymentId !== undefined) {
+    result.pendingPaymentId = sanitizePendingPaymentIdForRules(raw.pendingPaymentId);
+  }
+  if (raw.pendingDeviceId !== undefined) {
+    const cleanPendingDevice = sanitizeDeviceIdForRules(raw.pendingDeviceId);
+    result.pendingDeviceId = cleanPendingDevice === 'unbound' ? '' : cleanPendingDevice;
+  }
+  if (raw.pendingPaymentAt !== undefined) {
+    result.pendingPaymentAt = String(raw.pendingPaymentAt || '').trim().slice(0, 64);
+  }
+
+  return result;
 }
 
 export function validateSignUpFields(input: {
@@ -316,70 +341,56 @@ export async function syncAuthenticatedUserProfile(user: {
     }
   } else {
     const existingData = existingSnap.data();
-    const now = Date.now();
-    const existingExpiresMs = existingData.premiumExpiresAt
-      ? Date.parse(existingData.premiumExpiresAt)
-      : 0;
     const rawExistingDevice = sanitizeDeviceIdForRules(existingData.activeDeviceId);
-    const claimedDevice =
-      rawExistingDevice === 'unbound'
-        ? sanitizeDeviceIdForRules(user.currentDeviceId)
-        : rawExistingDevice;
-    const stillActive =
+    const canClaimUnbound =
       Boolean(existingData.premiumActive) &&
-      (!existingExpiresMs || existingExpiresMs > now) &&
-      Boolean(claimedDevice) &&
-      claimedDevice !== 'unbound';
+      rawExistingDevice === 'unbound' &&
+      Boolean(sanitizeDeviceIdForRules(user.currentDeviceId)) &&
+      sanitizeDeviceIdForRules(user.currentDeviceId) !== 'unbound';
 
-    const nextPayload = sanitizeUserProfilePayload({
-      uid: existingData.uid,
-      email: existingData.email,
+    const nextDeviceId = canClaimUnbound
+      ? sanitizeDeviceIdForRules(user.currentDeviceId)
+      : String(existingData.activeDeviceId || '');
+
+    const updateFields: Record<string, unknown> = {
       displayName: sanitized.displayName || existingData.displayName,
       photoURL: sanitized.photoURL,
-      providerId: sanitized.provider,
-      premiumActive: stillActive,
-      premiumExpiresAt: stillActive ? existingData.premiumExpiresAt : '',
-      activeDeviceId: stillActive ? claimedDevice : '',
-      paymentMethod: stillActive ? existingData.paymentMethod : 'none',
-      paymentId: stillActive ? existingData.paymentId : ''
-    });
+      provider: sanitized.provider,
+      updatedAt: serverTimestamp()
+    };
+
+    if (canClaimUnbound) {
+      updateFields.activeDeviceId = nextDeviceId;
+    }
 
     try {
-      await setDoc(userRef, {
-        ...nextPayload,
-        uid: existingData.uid,
-        email: existingData.email,
-        createdAt: existingData.createdAt,
-        updatedAt: serverTimestamp()
-      });
-      return nextPayload;
+      await updateDoc(userRef, updateFields);
+      return {
+        ...existingData,
+        displayName: String(updateFields.displayName),
+        photoURL: String(updateFields.photoURL),
+        provider: sanitized.provider,
+        activeDeviceId: nextDeviceId
+      };
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, userPath);
     }
   }
 }
 
-export async function activateUserPremiumInFirestore(params: {
+export async function claimUnboundPremiumDeviceInFirestore(params: {
   uid: string;
-  email: string;
-  displayName?: string;
-  photoURL?: string;
-  provider?: 'google.com' | 'password';
   deviceId: string;
-  paymentMethod: 'razorpay' | 'whatsapp';
-  paymentId: string;
-  expiresAtIso: string;
-}): Promise<{
-  ok: boolean;
-  deviceConflict?: boolean;
-  boundDeviceId?: string;
-  error?: string;
-}> {
+}): Promise<{ ok: boolean; error?: string }> {
   if (!auth.currentUser || auth.currentUser.uid !== params.uid) {
-    return { ok: true };
+    return { ok: false, error: 'Authentication required.' };
   }
 
   const sanitizedDeviceId = sanitizeDeviceIdForRules(params.deviceId);
+  if (!sanitizedDeviceId || sanitizedDeviceId === 'unbound') {
+    return { ok: false, error: 'Invalid device identifier.' };
+  }
+
   const userPath = `users/${params.uid}`;
   const userRef = doc(db, 'users', params.uid);
 
@@ -390,77 +401,63 @@ export async function activateUserPremiumInFirestore(params: {
     handleFirestoreError(error, OperationType.GET, userPath);
   }
 
-  if (existingSnap.exists()) {
-    const existingData = existingSnap.data();
-    const expiresMs = existingData.premiumExpiresAt
-      ? Date.parse(existingData.premiumExpiresAt)
-      : 0;
-    const isCurrentlyActive =
-      Boolean(existingData.premiumActive) && (!expiresMs || expiresMs > Date.now());
+  if (!existingSnap.exists()) {
+    return { ok: false, error: 'User profile not found.' };
+  }
 
-    if (
-      isCurrentlyActive &&
-      existingData.activeDeviceId &&
-      existingData.activeDeviceId !== 'unbound' &&
-      existingData.activeDeviceId !== sanitizedDeviceId
-    ) {
-      return {
-        ok: false,
-        deviceConflict: true,
-        boundDeviceId: existingData.activeDeviceId,
-        error: `Premium for ${existingData.email} is already locked to another active device (${existingData.activeDeviceId}). Only one device can use Premium with this email at the same time.`
-      };
-    }
+  const existingData = existingSnap.data();
+  if (!existingData.premiumActive || existingData.activeDeviceId !== 'unbound') {
+    return { ok: false, error: 'No unbound Premium license to claim.' };
+  }
 
-    const updatedPayload = sanitizeUserProfilePayload({
-      uid: existingData.uid,
-      email: existingData.email,
-      displayName: params.displayName || existingData.displayName,
-      photoURL: params.photoURL ?? existingData.photoURL,
-      providerId: params.provider || existingData.provider,
-      premiumActive: true,
-      premiumExpiresAt: params.expiresAtIso,
+  try {
+    await updateDoc(userRef, {
       activeDeviceId: sanitizedDeviceId,
-      paymentMethod: params.paymentMethod,
-      paymentId: params.paymentId
+      updatedAt: serverTimestamp()
     });
+    return { ok: true };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+}
 
-    try {
-      await setDoc(userRef, {
-        ...updatedPayload,
-        uid: existingData.uid,
-        email: existingData.email,
-        createdAt: existingData.createdAt,
-        updatedAt: serverTimestamp()
-      });
-      return { ok: true };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, userPath);
-    }
-  } else {
-    const createdPayload = sanitizeUserProfilePayload({
-      uid: params.uid,
-      email: params.email,
-      displayName: params.displayName,
-      photoURL: params.photoURL,
-      providerId: params.provider || 'google.com',
-      premiumActive: true,
-      premiumExpiresAt: params.expiresAtIso,
-      activeDeviceId: sanitizedDeviceId,
-      paymentMethod: params.paymentMethod,
-      paymentId: params.paymentId
+export async function submitPendingPaymentInFirestore(params: {
+  uid: string;
+  paymentId: string;
+  deviceId: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!auth.currentUser || auth.currentUser.uid !== params.uid) {
+    return { ok: false, error: 'Authentication required.' };
+  }
+
+  const cleanPaymentId = sanitizePendingPaymentIdForRules(params.paymentId);
+  const cleanDeviceId = sanitizeDeviceIdForRules(params.deviceId);
+  if (!cleanPaymentId || !cleanDeviceId || cleanDeviceId === 'unbound') {
+    return { ok: false, error: 'Invalid payment ID or device identifier.' };
+  }
+
+  const userPath = `users/${params.uid}`;
+  const userRef = doc(db, 'users', params.uid);
+
+  try {
+    await updateDoc(userRef, {
+      pendingPaymentId: cleanPaymentId,
+      pendingDeviceId: cleanDeviceId,
+      pendingPaymentAt: new Date().toISOString(),
+      updatedAt: serverTimestamp()
     });
+    return { ok: true };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+}
 
-    try {
-      await setDoc(userRef, {
-        ...createdPayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-      return { ok: true };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, userPath);
-    }
+export async function getFirebaseIdToken(): Promise<string> {
+  if (!auth.currentUser) return '';
+  try {
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return '';
   }
 }
 
@@ -500,6 +497,9 @@ export interface AdminUserRecord {
   activeDeviceId: string;
   paymentMethod: PaymentMethodType;
   paymentId: string;
+  pendingPaymentId: string;
+  pendingDeviceId: string;
+  pendingPaymentAt: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -545,6 +545,9 @@ export function subscribeToAllUsersForAdmin(
                 : 'none'
             ) as PaymentMethodType,
             paymentId: String(data.paymentId || ''),
+            pendingPaymentId: String(data.pendingPaymentId || ''),
+            pendingDeviceId: String(data.pendingDeviceId || ''),
+            pendingPaymentAt: String(data.pendingPaymentAt || ''),
             createdAt: data.createdAt,
             updatedAt: data.updatedAt
           };
@@ -568,7 +571,7 @@ const ADMIN_PREMIUM_DURATION_MS = 28 * 24 * 60 * 60 * 1000;
 
 export async function adminUpdateUserSubscription(
   targetUser: AdminUserRecord,
-  action: 'grant_28d' | 'extend_28d' | 'reset_device' | 'bind_device' | 'revoke',
+  action: 'grant_28d' | 'extend_28d' | 'reset_device' | 'bind_device' | 'revoke' | 'reject_pending',
   customDeviceId = ''
 ): Promise<{ ok: boolean; error?: string }> {
   if (!auth.currentUser || !auth.currentUser.emailVerified || !isAdminEmail(auth.currentUser.email)) {
@@ -604,18 +607,26 @@ export async function adminUpdateUserSubscription(
       ? existingData.paymentMethod
       : 'none';
   let nextPaymentId = String(existingData.paymentId || '');
+  let nextPendingPaymentId = sanitizePendingPaymentIdForRules(existingData.pendingPaymentId);
+  let nextPendingDeviceId = sanitizeDeviceIdForRules(existingData.pendingDeviceId);
+  let nextPendingAt = String(existingData.pendingPaymentAt || '');
 
   if (action === 'grant_28d' || action === 'extend_28d') {
     const baseMs = action === 'extend_28d' && existingExpMs > now ? existingExpMs : now;
     nextPremiumActive = true;
     nextExpiresAt = new Date(baseMs + ADMIN_PREMIUM_DURATION_MS).toISOString();
-    nextDeviceId = nextDeviceId || 'unbound';
+    nextDeviceId = nextPendingDeviceId || nextDeviceId || 'unbound';
     if (nextMethod === 'none') {
       nextMethod = 'razorpay';
     }
-    if (!nextPaymentId) {
+    if (nextPendingPaymentId) {
+      nextPaymentId = nextPendingPaymentId;
+    } else if (!nextPaymentId) {
       nextPaymentId = `admin_${now.toString(36)}`;
     }
+    nextPendingPaymentId = '';
+    nextPendingDeviceId = '';
+    nextPendingAt = '';
   } else if (action === 'reset_device') {
     if (!nextPremiumActive) {
       return { ok: false, error: 'This user does not have an active Premium subscription to reset.' };
@@ -636,12 +647,22 @@ export async function adminUpdateUserSubscription(
     if (!nextPaymentId) {
       nextPaymentId = `admin_${now.toString(36)}`;
     }
+    nextPendingPaymentId = '';
+    nextPendingDeviceId = '';
+    nextPendingAt = '';
   } else if (action === 'revoke') {
     nextPremiumActive = false;
     nextExpiresAt = '';
     nextDeviceId = '';
     nextMethod = 'none';
     nextPaymentId = '';
+    nextPendingPaymentId = '';
+    nextPendingDeviceId = '';
+    nextPendingAt = '';
+  } else if (action === 'reject_pending') {
+    nextPendingPaymentId = '';
+    nextPendingDeviceId = '';
+    nextPendingAt = '';
   }
 
   const sanitized = sanitizeUserProfilePayload({
@@ -654,18 +675,22 @@ export async function adminUpdateUserSubscription(
     premiumExpiresAt: nextExpiresAt,
     activeDeviceId: nextDeviceId,
     paymentMethod: nextMethod,
-    paymentId: nextPaymentId
+    paymentId: nextPaymentId,
+    pendingPaymentId: nextPendingPaymentId,
+    pendingDeviceId: nextPendingDeviceId,
+    pendingPaymentAt: nextPendingAt
   });
 
   try {
-    await setDoc(userRef, {
-      ...sanitized,
-      uid: existingData.uid,
-      email: existingData.email,
-      displayName: existingData.displayName,
-      photoURL: existingData.photoURL,
-      provider: existingData.provider,
-      createdAt: existingData.createdAt,
+    await updateDoc(userRef, {
+      premiumActive: sanitized.premiumActive,
+      premiumExpiresAt: sanitized.premiumExpiresAt,
+      activeDeviceId: sanitized.activeDeviceId,
+      paymentMethod: sanitized.paymentMethod,
+      paymentId: sanitized.paymentId,
+      pendingPaymentId: sanitized.pendingPaymentId || '',
+      pendingDeviceId: sanitized.pendingDeviceId || '',
+      pendingPaymentAt: sanitized.pendingPaymentAt || '',
       updatedAt: serverTimestamp()
     });
     return { ok: true };

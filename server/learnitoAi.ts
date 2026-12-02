@@ -1,4 +1,8 @@
 import { GoogleGenAI, type Content, type Part } from '@google/genai';
+import {
+  verifyFirestoreCloudPremium,
+  verifyPremiumToken
+} from './razorpay.js';
 
 const MODEL_NAME = 'gemini-3.1-flash-lite';
 
@@ -48,7 +52,9 @@ export interface PremiumProof {
   deviceId?: string;
   boundDeviceId?: string;
   email?: string;
-  code?: string;
+  entitlementToken?: string;
+  uid?: string;
+  idToken?: string;
 }
 
 export interface LearnitoChatRequest {
@@ -60,43 +66,48 @@ export interface LearnitoChatRequest {
   premiumProof?: PremiumProof | null;
 }
 
-const PREMIUM_CODE_PREFIX = 'LA';
-const PREMIUM_CODE_SECRET = 'LEARNITO-DEVICE-PREMIUM-2026';
-
-function hashDeviceSecret(value: string): string {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  const first = (hash >>> 0).toString(16).toUpperCase().padStart(8, '0');
-
-  let secondHash = 2166136261;
-  for (let index = value.length - 1; index >= 0; index -= 1) {
-    secondHash ^= value.charCodeAt(index);
-    secondHash = Math.imul(secondHash, 16777619);
-  }
-  return `${first}${(secondHash >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
-}
-
-export function computeExpectedPremiumCode(deviceId: string): string {
-  const normalized = String(deviceId || '').trim();
-  if (!normalized) return '';
-  return `${PREMIUM_CODE_PREFIX}-${hashDeviceSecret(`${PREMIUM_CODE_SECRET}:${normalized}`).slice(0, 12)}`;
-}
-
 export function verifyPremiumProof(proof?: PremiumProof | null): boolean {
   const deviceId = String(proof?.deviceId || '').trim();
   const boundDeviceId = String(proof?.boundDeviceId || '').trim();
-  const code = String(proof?.code || '').trim().toUpperCase();
-  if (!deviceId || !code) return false;
+  if (!deviceId || deviceId === 'unbound') return false;
   if (boundDeviceId && boundDeviceId !== deviceId) return false;
-  return code === computeExpectedPremiumCode(deviceId);
+
+  if (proof?.entitlementToken) {
+    const verified = verifyPremiumToken(proof.entitlementToken, deviceId);
+    if (!verified) return false;
+    if (proof.email && verified.email && verified.email !== String(proof.email).trim().toLowerCase()) {
+      return false;
+    }
+    return true;
+  }
+
+  return false;
 }
 
-function assertPremiumAccess(proof?: PremiumProof | null): void {
-  if (!verifyPremiumProof(proof)) {
-    const err = new Error('Learnito AI Chat is unlocked for Premium users only. Activate Premium to send messages.');
+export async function verifyPremiumAccessAsync(proof?: PremiumProof | null): Promise<boolean> {
+  if (verifyPremiumProof(proof)) {
+    return true;
+  }
+  const deviceId = String(proof?.deviceId || '').trim();
+  const boundDeviceId = String(proof?.boundDeviceId || '').trim();
+  if (!deviceId || deviceId === 'unbound') return false;
+  if (boundDeviceId && boundDeviceId !== deviceId) return false;
+
+  if (proof?.idToken && proof?.uid) {
+    return verifyFirestoreCloudPremium({
+      idToken: proof.idToken,
+      uid: proof.uid,
+      expectedDeviceId: deviceId
+    });
+  }
+
+  return false;
+}
+
+async function assertPremiumAccess(proof?: PremiumProof | null): Promise<void> {
+  const allowed = await verifyPremiumAccessAsync(proof);
+  if (!allowed) {
+    const err = new Error('Learnito AI Chat is unlocked for Premium users only. Complete Razorpay payment to unlock messaging.');
     err.name = 'LearnitoPremiumError';
     throw err;
   }
@@ -359,7 +370,7 @@ const FAST_CHAT_CONFIG = {
 export async function generateLearnitoChatReply(
   payload: LearnitoChatRequest
 ): Promise<LearnitoChatResult> {
-  assertPremiumAccess(payload?.premiumProof);
+  await assertPremiumAccess(payload?.premiumProof);
   const contents = buildChatContents(payload);
   const ai = getAiClient();
   let lastError: unknown;
@@ -395,7 +406,7 @@ export async function streamLearnitoChatReply(
   payload: LearnitoChatRequest,
   onChunk: (chunkText: string) => void
 ): Promise<string> {
-  assertPremiumAccess(payload?.premiumProof);
+  await assertPremiumAccess(payload?.premiumProof);
   const contents = buildChatContents(payload);
   const ai = getAiClient();
   let fullText = '';

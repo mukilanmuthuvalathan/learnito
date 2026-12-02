@@ -57,6 +57,9 @@ service cloud.firestore {
           'activeDeviceId',
           'paymentMethod',
           'paymentId',
+          'pendingPaymentId',
+          'pendingDeviceId',
+          'pendingPaymentAt',
           'createdAt',
           'updatedAt'
         ])
@@ -89,19 +92,22 @@ service cloud.firestore {
         && (data.paymentMethod == 'none' || data.paymentMethod == 'razorpay' || data.paymentMethod == 'whatsapp')
         && data.paymentId is string
         && data.paymentId.size() <= 128
+        && (!('pendingPaymentId' in data) || (data.pendingPaymentId is string && data.pendingPaymentId.size() <= 128 && (data.pendingPaymentId == '' || data.pendingPaymentId.matches('^pay_[a-zA-Z0-9]{8,64}$'))))
+        && (!('pendingDeviceId' in data) || (data.pendingDeviceId is string && data.pendingDeviceId.size() <= 128 && (data.pendingDeviceId == '' || (data.pendingDeviceId != 'unbound' && data.pendingDeviceId.matches('^[a-zA-Z0-9_\\-]+$')))))
+        && (!('pendingPaymentAt' in data) || (data.pendingPaymentAt is string && data.pendingPaymentAt.size() <= 64))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function preservesSingleDeviceLock() {
-      return incoming().activeDeviceId != 'unbound'
-        && (
-          !('premiumActive' in existing())
-          || !existing().premiumActive
-          || !incoming().premiumActive
-          || existing().activeDeviceId == 'unbound'
-          || incoming().activeDeviceId == existing().activeDeviceId
-        );
+    function canOwnerClaimUnboundDevice() {
+      return existing().premiumActive == true
+        && existing().activeDeviceId == 'unbound'
+        && incoming().premiumActive == true
+        && incoming().activeDeviceId != 'unbound'
+        && incoming().activeDeviceId.size() >= 1
+        && incoming().premiumExpiresAt == existing().premiumExpiresAt
+        && incoming().paymentMethod == existing().paymentMethod
+        && incoming().paymentId == existing().paymentId;
     }
 
     match /users/{userId} {
@@ -113,7 +119,11 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == request.auth.uid
-        && incoming().activeDeviceId != 'unbound'
+        && incoming().premiumActive == false
+        && incoming().premiumExpiresAt == ''
+        && incoming().activeDeviceId == ''
+        && incoming().paymentMethod == 'none'
+        && incoming().paymentId == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -132,19 +142,32 @@ service cloud.firestore {
               'activeDeviceId',
               'paymentMethod',
               'paymentId',
+              'pendingPaymentId',
+              'pendingDeviceId',
+              'pendingPaymentAt',
               'updatedAt'
             ]))
           || (isOwner(userId)
-            && preservesSingleDeviceLock()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName',
               'photoURL',
               'provider',
-              'premiumActive',
-              'premiumExpiresAt',
+              'updatedAt'
+            ]))
+          || (isOwner(userId)
+            && canOwnerClaimUnboundDevice()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'provider',
               'activeDeviceId',
-              'paymentMethod',
-              'paymentId',
+              'updatedAt'
+            ]))
+          || (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'pendingPaymentId',
+              'pendingDeviceId',
+              'pendingPaymentAt',
               'updatedAt'
             ]))
         );

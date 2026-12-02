@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  computeExpectedPremiumCode,
   mapLearnitoApiError,
   resolveLearnitoChatApiKey,
   verifyPremiumProof
 } from './learnitoAi.ts';
-import { createDevicePremiumCode } from '../src/premium.js';
+import { signPremiumToken } from './razorpay.ts';
 
 test('resolveLearnitoChatApiKey prefers dedicated LEARNITO_CHAT_GEMINI_API_KEY and falls back to default GEMINI_API_KEY', () => {
   assert.equal(
@@ -28,14 +27,54 @@ test('resolveLearnitoChatApiKey prefers dedicated LEARNITO_CHAT_GEMINI_API_KEY a
   assert.equal(resolveLearnitoChatApiKey({}), '');
 });
 
-test('verifyPremiumProof accepts matching client device code and rejects free or tampered requests', () => {
+test('verifyPremiumProof accepts server-signed entitlementToken bound to device and rejects tampered or cross-device requests', () => {
   const deviceId = 'device-test-9999-abcd';
-  const clientCode = createDevicePremiumCode(deviceId);
-  assert.equal(computeExpectedPremiumCode(deviceId), clientCode);
-  assert.equal(verifyPremiumProof({ deviceId, code: clientCode }), true);
-  assert.equal(verifyPremiumProof({ deviceId, code: clientCode.toLowerCase() }), true);
-  assert.equal(verifyPremiumProof({ deviceId, code: 'LA-WRONG0000000' }), false);
-  assert.equal(verifyPremiumProof({ deviceId: '', code: clientCode }), false);
+  const token = signPremiumToken({
+    email: 'student@gmail.com',
+    uid: 'uid_student',
+    deviceId,
+    paymentId: 'pay_RzpValid123456',
+    exp: Date.now() + 86400000
+  });
+
+  assert.equal(
+    verifyPremiumProof({
+      deviceId,
+      boundDeviceId: deviceId,
+      email: 'student@gmail.com',
+      entitlementToken: token
+    }),
+    true
+  );
+
+  // Wrong device ID must fail (single-device enforcement)
+  assert.equal(
+    verifyPremiumProof({
+      deviceId: 'other-device-xyz',
+      entitlementToken: token
+    }),
+    false
+  );
+
+  // Wrong email must fail
+  assert.equal(
+    verifyPremiumProof({
+      deviceId,
+      email: 'other@gmail.com',
+      entitlementToken: token
+    }),
+    false
+  );
+
+  // Tampered or fabricated proof must fail
+  assert.equal(
+    verifyPremiumProof({
+      deviceId,
+      entitlementToken: `${token}tampered`
+    }),
+    false
+  );
+  assert.equal(verifyPremiumProof({ deviceId }), false);
   assert.equal(verifyPremiumProof(null), false);
 });
 

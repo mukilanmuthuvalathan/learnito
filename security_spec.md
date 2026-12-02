@@ -3,16 +3,20 @@
 ## 1. Data Invariants
 1. **Default-Deny Catch-All**: No collection outside `/users/{userId}` is accessible (`match /{document=**} { allow read, write: if false; }`).
 2. **PII, Owner Isolation & Bootstrapped Verified Admin**:
-   - A `/users/{userId}` document contains user PII (`email`, `displayName`, `photoURL`) and single-device Premium lock fields (`premiumActive`, `premiumExpiresAt`, `activeDeviceId`, `paymentMethod`, `paymentId`).
+   - A `/users/{userId}` document contains user PII (`email`, `displayName`, `photoURL`) and single-device Premium lock fields (`premiumActive`, `premiumExpiresAt`, `activeDeviceId`, `paymentMethod`, `paymentId`) plus optional pending payment submission fields (`pendingPaymentId`, `pendingDeviceId`, `pendingPaymentAt`).
    - `get` is permitted ONLY for the authenticated owner (`request.auth.uid == userId`) OR the verified bootstrapped Learnito AI admin (`request.auth.token.email_verified == true && request.auth.token.email == 'mukilanmuthuvalathan01@gmail.com'`).
    - `list` on `/users` is permitted ONLY for the verified bootstrapped Learnito AI admin (`isAdmin()`) with zero `get()`/`exists()` calls; all non-admin users are denied collection enumeration.
-3. **Verified Identity & Tiered Update Logic**:
-   - `create` requires `isOwner(userId)` with `data.uid == request.auth.uid` and `data.uid == userId`, and normal users cannot set `activeDeviceId == 'unbound'`.
-   - `update` wraps all branches in `isValidUserProfile(incoming(), userId)` and enforces immutable `uid`, `email`, `createdAt`, plus `updatedAt == request.time`:
-     - **Tier 1 (`isAdmin()`)**: May manage subscription fields (`premiumActive`, `premiumExpiresAt`, `activeDeviceId`, `paymentMethod`, `paymentId`, `updatedAt`), including granting/revoking 28-day Premium or setting `activeDeviceId = 'unbound'` to reset a user's single-device lock.
-     - **Tier 2 (`isOwner(userId)`)**: May update own profile and claim an `'unbound'` admin-granted/reset device lock once, while `preservesSingleDeviceLock()` blocks overwriting an already-bound active device ID and blocks self-setting `'unbound'`.
+3. **No Self-Granted Premium (Verified Payment / Admin Only)**:
+   - On `create`: normal users MUST create their profile with `premiumActive == false`, `premiumExpiresAt == ''`, `activeDeviceId == ''`, `paymentMethod == 'none'`, `paymentId == ''`.
+   - On `update` wrapped in `isValidUserProfile(incoming(), userId)` with immutable `uid`, `email`, `createdAt`, plus `updatedAt == request.time`:
+     - **Tier 1 (`isAdmin()`)**: Exclusive authority to set or modify `premiumActive`, `premiumExpiresAt`, `paymentMethod`, `paymentId`, grant/extend/revoke 28-day Premium, clear pending payment fields, or reset `activeDeviceId = 'unbound'`.
+     - **Tier 2 (`isOwner(userId)`)**: Partitioned into strictly scoped actions, NONE of which may alter `premiumActive`, `premiumExpiresAt`, `paymentMethod`, or `paymentId`:
+       - **Action A (Profile Sync)**: Update `displayName`, `photoURL`, `provider`, `updatedAt`.
+       - **Action B (Claim Admin-Granted/Reset Unbound Device Lock)**: Update `activeDeviceId` (plus optional profile fields `displayName`, `photoURL`, `provider`) ONLY when `existing().premiumActive == true && existing().activeDeviceId == 'unbound' && incoming().activeDeviceId != 'unbound' && incoming().activeDeviceId != ''`.
+       - **Action C (Submit Pending Razorpay Payment Verification)**: Update `pendingPaymentId`, `pendingDeviceId`, `pendingPaymentAt`, `updatedAt` without touching `premiumActive` or `activeDeviceId`.
 4. **Schema & Volumetric Bounds**:
-   - Required & allowed keys on `create` and `update`: `['uid', 'email', 'displayName', 'photoURL', 'provider', 'premiumActive', 'premiumExpiresAt', 'activeDeviceId', 'paymentMethod', 'paymentId', 'createdAt', 'updatedAt']` (`hasAll` + `hasOnly`).
+   - Required keys on `create` and `update`: `['uid', 'email', 'displayName', 'photoURL', 'provider', 'premiumActive', 'premiumExpiresAt', 'activeDeviceId', 'paymentMethod', 'paymentId', 'createdAt', 'updatedAt']` (`hasAll`).
+   - Allowed keys (`hasOnly`): the 12 required keys plus optional `pendingPaymentId`, `pendingDeviceId`, `pendingPaymentAt`.
    - `uid`: `string`, `1 <= size <= 128`, regex `^[a-zA-Z0-9_\-]+$`, equals path `{userId}`.
    - `email`: `string`, `3 <= size <= 254`.
    - `displayName`: `string`, `1 <= size <= 100`.
@@ -23,6 +27,9 @@
    - `activeDeviceId`: `string`, `0 <= size <= 128`, when `premiumActive == true` must be non-empty (`size >= 1`) and match `^[a-zA-Z0-9_\-]+$`.
    - `paymentMethod`: `string`, `paymentMethod in ['none', 'razorpay', 'whatsapp']`.
    - `paymentId`: `string`, `0 <= size <= 128`.
+   - `pendingPaymentId`: optional `string`, `0 <= size <= 128`, `''` or matches `^pay_[a-zA-Z0-9]{8,64}$`.
+   - `pendingDeviceId`: optional `string`, `0 <= size <= 128`, `''` or matches `^[a-zA-Z0-9_\-]+$`.
+   - `pendingPaymentAt`: optional `string`, `0 <= size <= 64`.
    - `createdAt` & `updatedAt`: server timestamps (`request.time`), with `createdAt` immutable on `update`.
 5. **Single-Device Lock Invariant**:
    - When `existing().premiumActive == true` and `incoming().premiumActive == true`, non-admin owners can only keep `incoming().activeDeviceId == existing().activeDeviceId` (or claim an admin-reset `existing().activeDeviceId == 'unbound'` lock once with a real device ID).
@@ -30,13 +37,13 @@
 ## 2. The "Dirty Dozen" Payloads
 1. **Unauthenticated Profile Creation**: `auth = null`, creating `/users/user_1` -> `PERMISSION_DENIED`.
 2. **Cross-User Profile Spoofing (UID mismatch)**: `auth.uid = 'user_1'`, creating `/users/user_2` -> `PERMISSION_DENIED`.
-3. **Payload UID Spoofing**: `auth.uid = 'user_1'`, creating `/users/user_1` with `data.uid = 'user_2'` -> `PERMISSION_DENIED`.
-4. **Shadow/Ghost Field Injection on Create**: Adding `isAdmin: true` to `/users/user_1` -> `PERMISSION_DENIED`.
+3. **Self-Granted Premium on Profile Create**: `auth.uid = 'user_1'`, creating `/users/user_1` with `premiumActive: true` -> `PERMISSION_DENIED`.
+4. **Self-Granted Premium on Profile Update**: Non-admin owner updating `/users/user_1` with `premiumActive: true`, `paymentMethod: 'razorpay'`, `paymentId: 'pay_fake'` -> `PERMISSION_DENIED`.
 5. **Shadow/Ghost Field Injection on Update**: Updating `/users/user_1` with `role: 'superadmin'` -> `PERMISSION_DENIED`.
 6. **PII Blanket Read / Cross-User Read**: Non-admin `auth.uid = 'user_2'` attempting `get(/users/user_1)` -> `PERMISSION_DENIED`.
 7. **Non-Admin Collection Enumeration & Admin Email Spoofing (`list`)**: Non-admin user OR spoofed `email == 'mukilanmuthuvalathan01@gmail.com'` with `email_verified == false` attempting `list(/users)` -> `PERMISSION_DENIED`.
 8. **Resource Poisoning (Oversized `displayName` > 100 chars)**: `displayName` of 500 chars -> `PERMISSION_DENIED`.
 9. **Resource Poisoning (Invalid Document ID chars)**: Path `/users/bad$id!` -> `PERMISSION_DENIED`.
-10. **Invalid Enum Provider or PaymentMethod**: `provider: 'github.com'` or `paymentMethod: 'crypto'` -> `PERMISSION_DENIED`.
+10. **Invalid Pending Payment ID Format**: Non-admin owner setting `pendingPaymentId: 'free_unlock'` -> `PERMISSION_DENIED`.
 11. **Timestamp Forgery on Create**: `createdAt` not matching `request.time` -> `PERMISSION_DENIED`.
 12. **Second-Device Hijack / Self-Unlock on Active Premium**: Non-admin changing `activeDeviceId` to another device or `'unbound'` while `existing().premiumActive == true` -> `PERMISSION_DENIED`.
